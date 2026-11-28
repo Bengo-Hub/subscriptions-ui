@@ -62,7 +62,8 @@ export function Header({ onMenuClick }: HeaderProps) {
     return (
         <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between">
             <div className="flex items-center gap-3 flex-1">
-                <button type="button" onClick={onMenuClick} className="md:hidden p-2 rounded-xl hover:bg-accent transition-colors" aria-label="Open menu">
+                {/* The shared sidebar becomes a drawer below 1024px, so the menu button shows up to lg. */}
+                <button type="button" onClick={onMenuClick} className="lg:hidden p-2 rounded-xl hover:bg-accent transition-colors" aria-label="Open menu" aria-controls="app-sidebar">
                     <Menu className="h-5 w-5 text-muted-foreground" />
                 </button>
                 <div className="hidden lg:flex relative w-64 max-w-full group">
