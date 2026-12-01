@@ -33,11 +33,30 @@ const FEATURE_LABELS: Record<string, string> = {
   admin_delegation: 'Admin delegation',
 };
 
-function planFeatureList(features: Record<string, unknown> | undefined): string[] {
+// Numeric limits in features_json, shown on every plan card (the sending caps the provisioner and
+// mail-ui enforce per mailbox).
+const LIMIT_LABELS: Record<string, string> = {
+  max_daily_sends: 'emails sent per day',
+  max_recipients_per_day: 'recipients per day',
+  max_hourly_sends: 'emails sent per hour',
+};
+
+/** Every known feature of a plan's features_json, included or not, so plans can be compared. */
+function planFeatureRows(features: Record<string, unknown> | undefined): { label: string; included: boolean }[] {
+  return Object.entries(FEATURE_LABELS).map(([key, label]) => ({ label, included: features?.[key] === true }));
+}
+
+function planLimitRows(features: Record<string, unknown> | undefined): string[] {
   if (!features) return [];
-  return Object.entries(FEATURE_LABELS)
-    .filter(([key]) => features[key] === true)
-    .map(([, label]) => label);
+  return Object.entries(LIMIT_LABELS)
+    .filter(([key]) => typeof features[key] === 'number' && (features[key] as number) > 0)
+    .map(([key, label]) => `${(features[key] as number).toLocaleString()} ${label}`);
+}
+
+function formatDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function statusBadge(status: EmailLicenseStatus) {
@@ -85,7 +104,6 @@ export function EmailHostingLicensesSection({
   }, [licenses]);
 
   const selectedPlan = useMemo(() => plans.find((p) => p.code === purchasePlanCode), [plans, purchasePlanCode]);
-  const selectedPlanFeatures = useMemo(() => planFeatureList(selectedPlan?.features_json), [selectedPlan]);
 
   async function handlePurchase() {
     if (!purchasePlanCode || purchaseQuantity <= 0) return;
@@ -188,19 +206,54 @@ export function EmailHostingLicensesSection({
               You have {stats.available} unassigned license{stats.available === 1 ? '' : 's'}. Buy more to add
               additional users — one seat is enough for a single new hire, or buy in bulk for a team.
             </p>
-            <div className="flex gap-3">
-              <select
-                value={purchasePlanCode}
-                onChange={(e) => setPurchasePlanCode(e.target.value)}
-                className="h-10 flex-1 rounded-xl border border-input bg-background px-3 text-sm"
-              >
-                <option value="">Select a plan</option>
-                {plans.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name} — KES {p.price_per_user_monthly}/user/mo
-                  </option>
-                ))}
-              </select>
+            <div role="radiogroup" aria-label="Plan" className="grid gap-3 md:grid-cols-3">
+              {plans.map((p) => {
+                const selected = p.code === purchasePlanCode;
+                return (
+                  <button
+                    key={p.code}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setPurchasePlanCode(p.code)}
+                    className={`flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors ${
+                      selected ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-border hover:border-primary/50'
+                    }`}
+                  >
+                    <div>
+                      <p className="font-semibold">{p.name}</p>
+                      <p className="text-sm">
+                        <span className="text-lg font-bold">KES {p.price_per_user_monthly.toLocaleString()}</span>
+                        <span className="text-muted-foreground"> per user per month</span>
+                      </p>
+                      {p.description && <p className="mt-1 text-xs text-muted-foreground">{p.description}</p>}
+                    </div>
+                    <ul className="flex flex-col gap-1 text-xs">
+                      <li>{p.storage_per_user_gb} GB storage per user</li>
+                      <li>{p.max_aliases < 0 ? 'Unlimited' : p.max_aliases} aliases</li>
+                      <li>{p.max_email_size_mb} MB per email</li>
+                      {planLimitRows(p.features_json).map((row) => (
+                        <li key={row}>{row}</li>
+                      ))}
+                    </ul>
+                    <ul className="flex flex-col gap-1 border-t border-border pt-2 text-xs">
+                      {planFeatureRows(p.features_json).map((f) => (
+                        <li key={f.label} className={`flex items-center gap-1.5 ${f.included ? '' : 'text-muted-foreground line-through'}`}>
+                          {f.included ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <X className="h-3.5 w-3.5" />}
+                          {f.label}
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="flex-1 text-sm text-muted-foreground">
+                {selectedPlan
+                  ? `${selectedPlan.name}: KES ${(selectedPlan.price_per_user_monthly * purchaseQuantity).toLocaleString()} for the first month, renewed monthly.`
+                  : 'Choose a plan above.'}
+              </span>
               <Input
                 type="number"
                 min={1}
@@ -213,25 +266,6 @@ export function EmailHostingLicensesSection({
                 Buy now
               </Button>
             </div>
-            {selectedPlan && (
-              <div className="rounded-xl bg-accent/40 p-3">
-                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                  {selectedPlan.name} — {selectedPlan.storage_per_user_gb} GB storage,{' '}
-                  {selectedPlan.max_aliases < 0 ? 'unlimited' : selectedPlan.max_aliases} aliases
-                </p>
-                <ul className="grid grid-cols-2 gap-1 text-sm">
-                  {selectedPlanFeatures.length === 0 ? (
-                    <li className="col-span-2 text-muted-foreground">No add-on features on this tier.</li>
-                  ) : (
-                    selectedPlanFeatures.map((f) => (
-                      <li key={f} className="flex items-center gap-1.5">
-                        <Check className="h-3.5 w-3.5 text-emerald-600" /> {f}
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </div>
-            )}
           </CardContent>
         </Card>
       )}
@@ -271,19 +305,20 @@ export function EmailHostingLicensesSection({
               <TableHead>Plan</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Storage</TableHead>
+              <TableHead>Paid through</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </TableCell>
               </TableRow>
             ) : licenses.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
                   No licenses yet — purchase your first one above.
                 </TableCell>
               </TableRow>
@@ -294,6 +329,7 @@ export function EmailHostingLicensesSection({
                   <TableCell>{l.edges?.email_plan?.name ?? '—'}</TableCell>
                   <TableCell>{statusBadge(l.status)}</TableCell>
                   <TableCell>{l.storage_quota_gb} GB</TableCell>
+                  <TableCell>{formatDate(l.expires_at)}</TableCell>
                   <TableCell className="text-right">
                     {l.status === 'AVAILABLE' && (
                       <Button variant="ghost" size="sm" onClick={() => startAssign(l)} className="gap-1.5">

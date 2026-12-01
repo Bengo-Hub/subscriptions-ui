@@ -90,8 +90,13 @@ export function useUpgradeEmailLicense() {
   const tenantKey = useTenantKey()
   return useMutation({
     mutationFn: ({ licenseId, planCode }: { licenseId: string; planCode: string }) => upgradeEmailLicense(licenseId, planCode),
-    onSuccess: () => {
-      toast.success('License upgraded')
+    onSuccess: (res: any) => {
+      // A dearer plan is charged first (prorated); the plan changes once that payment settles.
+      if (res?.status === 'payment_required') {
+        toast.info(`Pay KES ${Number(res.amount ?? 0).toLocaleString()} to complete the upgrade`)
+        return
+      }
+      toast.success('License plan changed')
       qc.invalidateQueries({ queryKey: ['email-licenses', tenantKey] })
     },
     onError: (e: any) => toast.error(e?.response?.data?.error ?? 'Failed to upgrade license'),

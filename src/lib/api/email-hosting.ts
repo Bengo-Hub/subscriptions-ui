@@ -33,6 +33,8 @@ export interface EmailLicense {
   status: EmailLicenseStatus
   suspend_reason?: string | null
   storage_quota_gb: number
+  /** Paid-through date; the next month is billed a few days before it. */
+  expires_at?: string | null
   edges?: { email_plan?: EmailPlan }
 }
 
@@ -65,8 +67,23 @@ export const assignEmailLicense = (licenseId: string, email: string, notifyEmail
 export const unassignEmailLicense = (licenseId: string) =>
   apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/unassign`, {})
 
-export const upgradeEmailLicense = (licenseId: string, planCode: string) =>
-  apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/upgrade`, { plan_code: planCode })
+/** A dearer plan answers payment_required with the prorated amount; the plan changes once it is paid. */
+export interface EmailUpgradePaymentRequired {
+  status: 'payment_required'
+  plan_code: string
+  amount: number
+  currency: string
+  intent?: Record<string, any>
+}
+
+export const upgradeEmailLicense = (licenseId: string, planCode: string, returnUrl?: string) =>
+  apiClient.put<EmailLicense | EmailUpgradePaymentRequired>(`/api/v1/email/licenses/${licenseId}/upgrade`, {
+    plan_code: planCode,
+    return_url: returnUrl,
+  })
+
+export const unsuspendEmailLicense = (licenseId: string) =>
+  apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/unsuspend`, {})
 
 export const suspendEmailLicense = (licenseId: string, reason?: string) =>
   apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/suspend`, { reason })
