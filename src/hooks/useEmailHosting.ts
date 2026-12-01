@@ -10,8 +10,11 @@ import {
   listEmailLicenses,
   listEmailPlans,
   purchaseEmailLicenses,
+  quoteEmailLicenseUpgrade,
+  setEmailLicenseAutoRenew,
   suspendEmailLicense,
   unassignEmailLicense,
+  unsuspendEmailLicense,
   upgradeEmailLicense,
   verifyEmailDomain,
 } from '@/lib/api/email-hosting'
@@ -85,11 +88,51 @@ export function useUnassignEmailLicense() {
   })
 }
 
+/** The prorated charge of moving a seat to planCode, fetched while the plan picker is open. */
+export function useEmailUpgradeQuote(licenseId: string | null, planCode: string) {
+  const tenantKey = useTenantKey()
+  return useQuery({
+    queryKey: ['email-upgrade-quote', tenantKey, licenseId, planCode],
+    queryFn: () => quoteEmailLicenseUpgrade(licenseId as string, planCode),
+    enabled: !!licenseId && !!planCode,
+    staleTime: 60_000,
+    retry: 1,
+  })
+}
+
+export function useSetEmailLicenseAutoRenew() {
+  const qc = useQueryClient()
+  const tenantKey = useTenantKey()
+  return useMutation({
+    mutationFn: ({ licenseId, autoRenew }: { licenseId: string; autoRenew: boolean }) =>
+      setEmailLicenseAutoRenew(licenseId, autoRenew),
+    onSuccess: (_res, vars) => {
+      toast.success(vars.autoRenew ? 'Auto-renew is on for this seat' : 'Auto-renew is off: the seat stops at its paid-through date')
+      qc.invalidateQueries({ queryKey: ['email-licenses', tenantKey] })
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.error ?? 'Failed to change auto-renew'),
+  })
+}
+
+export function useUnsuspendEmailLicense() {
+  const qc = useQueryClient()
+  const tenantKey = useTenantKey()
+  return useMutation({
+    mutationFn: (licenseId: string) => unsuspendEmailLicense(licenseId),
+    onSuccess: () => {
+      toast.success('Mailbox reactivated: the user gets an email to set a new password')
+      qc.invalidateQueries({ queryKey: ['email-licenses', tenantKey] })
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.error ?? 'Failed to unsuspend license'),
+  })
+}
+
 export function useUpgradeEmailLicense() {
   const qc = useQueryClient()
   const tenantKey = useTenantKey()
   return useMutation({
-    mutationFn: ({ licenseId, planCode }: { licenseId: string; planCode: string }) => upgradeEmailLicense(licenseId, planCode),
+    mutationFn: ({ licenseId, planCode, returnUrl }: { licenseId: string; planCode: string; returnUrl?: string }) =>
+      upgradeEmailLicense(licenseId, planCode, returnUrl),
     onSuccess: (res: any) => {
       // A dearer plan is charged first (prorated); the plan changes once that payment settles.
       if (res?.status === 'payment_required') {

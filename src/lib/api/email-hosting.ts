@@ -35,6 +35,12 @@ export interface EmailLicense {
   storage_quota_gb: number
   /** Paid-through date; the next month is billed a few days before it. */
   expires_at?: string | null
+  /**
+   * Lifecycle state from subscriptions-api: auto_renew (false stops renewal billing),
+   * renewal_billed_for (the expires_at last billed), renewal_collection (saved_card | pay_link),
+   * renewal_intent_id, renewal_pay_url and renewal_amount (the open renewal payment).
+   */
+  metadata?: Record<string, unknown> | null
   edges?: { email_plan?: EmailPlan }
 }
 
@@ -81,6 +87,23 @@ export const upgradeEmailLicense = (licenseId: string, planCode: string, returnU
     plan_code: planCode,
     return_url: returnUrl,
   })
+
+/** What a plan change would cost now (same rule the upgrade charges); nothing is created. */
+export interface EmailUpgradeQuote {
+  from_plan_code: string
+  to_plan_code: string
+  amount: number
+  currency: string
+  next_period_billed: boolean
+}
+
+export const quoteEmailLicenseUpgrade = (licenseId: string, planCode: string) =>
+  apiClient.get<EmailUpgradeQuote>(
+    `/api/v1/email/licenses/${licenseId}/upgrade-quote?plan_code=${encodeURIComponent(planCode)}`,
+  )
+
+export const setEmailLicenseAutoRenew = (licenseId: string, autoRenew: boolean) =>
+  apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/auto-renew`, { auto_renew: autoRenew })
 
 export const unsuspendEmailLicense = (licenseId: string) =>
   apiClient.put<EmailLicense>(`/api/v1/email/licenses/${licenseId}/unsuspend`, {})

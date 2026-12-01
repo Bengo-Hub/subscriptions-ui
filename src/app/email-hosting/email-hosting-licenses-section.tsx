@@ -1,16 +1,30 @@
 'use client';
 
 import { Badge, Button, Card, CardContent, CardHeader, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/base';
+import { Switch } from '@/components/ui/switch';
 import {
   useAssignEmailLicense,
   useEmailLicenses,
   useEmailPlans,
+  useEmailUpgradeQuote,
   usePurchaseEmailLicenses,
+  useSetEmailLicenseAutoRenew,
   useSuspendEmailLicense,
   useUnassignEmailLicense,
+  useUnsuspendEmailLicense,
+  useUpgradeEmailLicense,
 } from '@/hooks/useEmailHosting';
 import type { EmailLicense, EmailLicenseStatus } from '@/lib/api/email-hosting';
-import { Check, Loader2, Mail, Plus, ShieldOff, UserMinus, Users, X } from 'lucide-react';
+import {
+  autoRenewOn,
+  canUnsuspend,
+  isBillingSuspended,
+  isLicenseEnded,
+  openRenewalPayment,
+  type PaymentIntent,
+} from '@/lib/email-hosting/license-actions';
+import { useAuthStore } from '@/store/auth';
+import { ArrowUpCircle, Check, CreditCard, Loader2, Mail, Plus, ShieldCheck, ShieldOff, UserMinus, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -80,14 +94,23 @@ function statusBadge(status: EmailLicenseStatus) {
 export function EmailHostingLicensesSection({
   onIntent,
 }: {
-  onIntent: (intent: { intentId: string; initiateUrl: string; amount: number }) => void;
+  onIntent: (intent: PaymentIntent) => void;
 }) {
   const { data: licenses = [], isLoading } = useEmailLicenses();
   const { data: plans = [] } = useEmailPlans();
+  const isPlatformOwner = !!useAuthStore((s) => s.user)?.is_platform_owner;
   const purchaseMutation = usePurchaseEmailLicenses();
   const assignMutation = useAssignEmailLicense();
   const unassignMutation = useUnassignEmailLicense();
   const suspendMutation = useSuspendEmailLicense();
+  const unsuspendMutation = useUnsuspendEmailLicense();
+  const autoRenewMutation = useSetEmailLicenseAutoRenew();
+  const upgradeMutation = useUpgradeEmailLicense();
+
+  const [upgradingId, setUpgradingId] = useState<string | null>(null);
+  const [upgradePlanCode, setUpgradePlanCode] = useState('');
+  const upgradingLicense = useMemo(() => licenses.find((l) => l.id === upgradingId), [licenses, upgradingId]);
+  const quote = useEmailUpgradeQuote(upgradingId, upgradePlanCode);
 
   const [showPurchase, setShowPurchase] = useState(false);
   const [purchasePlanCode, setPurchasePlanCode] = useState('');
@@ -121,6 +144,29 @@ export function EmailHostingLicensesSection({
       });
     }
     setShowPurchase(false);
+  }
+
+  function startUpgrade(license: EmailLicense) {
+    setUpgradingId(license.id);
+    setUpgradePlanCode('');
+  }
+
+  async function handleUpgrade() {
+    if (!upgradingId || !upgradePlanCode) return;
+    try {
+      const res = await upgradeMutation.mutateAsync({
+        licenseId: upgradingId,
+        planCode: upgradePlanCode,
+        returnUrl: typeof window !== 'undefined' ? `${window.location.origin}/email-hosting` : undefined,
+      });
+      if (res && 'status' in res && res.status === 'payment_required' && res.intent) {
+        const intent = res.intent as Record<string, any>;
+        onIntent({ intentId: intent.intent_id ?? intent.id ?? '', initiateUrl: intent.initiate_url ?? '', amount: Number(res.amount ?? 0) });
+      }
+      setUpgradingId(null);
+    } catch {
+      // toast already shown by the mutation's onError
+    }
   }
 
   function startAssign(license: EmailLicense) {
@@ -297,6 +343,73 @@ export function EmailHostingLicensesSection({
         </Card>
       )}
 
+      {upgradingLicense && (
+        <Card className="border-primary/20 rounded-2xl shadow-lg">
+          <CardHeader className="border-b border-border px-6 py-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold">
+                Change plan{upgradingLicense.assigned_to_email ? ` for ${upgradingLicense.assigned_to_email}` : ''}
+              </h3>
+              <Button variant="ghost" size="icon" onClick={() => setUpgradingId(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 p-6">
+            <p className="text-sm text-muted-foreground">
+              Currently on {upgradingLicense.edges?.email_plan?.name ?? 'an unknown plan'}, paid through{' '}
+              {formatDate(upgradingLicense.expires_at)}. A dearer plan is charged for the rest of this month first and
+              applies once paid. A cheaper plan applies at once, with no refund.
+            </p>
+            <div role="radiogroup" aria-label="New plan" className="grid gap-3 md:grid-cols-3">
+              {plans
+                .filter((p) => p.id !== upgradingLicense.email_plan_id)
+                .map((p) => {
+                  const selected = p.code === upgradePlanCode;
+                  return (
+                    <button
+                      key={p.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setUpgradePlanCode(p.code)}
+                      className={`flex flex-col gap-1 rounded-xl border p-4 text-left transition-colors ${
+                        selected ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-border hover:border-primary/50'
+                      }`}
+                    >
+                      <p className="font-semibold">{p.name}</p>
+                      <p className="text-sm">
+                        <span className="font-bold">KES {p.price_per_user_monthly.toLocaleString()}</span>
+                        <span className="text-muted-foreground"> per user per month</span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">{p.storage_per_user_gb} GB storage per user</p>
+                    </button>
+                  );
+                })}
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="flex-1 text-sm text-muted-foreground" aria-live="polite">
+                {!upgradePlanCode
+                  ? 'Choose a plan above.'
+                  : quote.isLoading
+                    ? 'Working out the charge...'
+                    : quote.isError || !quote.data
+                      ? 'Could not work out the charge. You will see it before you pay.'
+                      : quote.data.amount > 0
+                        ? `You pay KES ${quote.data.amount.toLocaleString()} now for the rest of this month${
+                            quote.data.next_period_billed ? ', plus the difference on next month, which is already billed' : ''
+                          }. Then KES ${(plans.find((p) => p.code === upgradePlanCode)?.price_per_user_monthly ?? 0).toLocaleString()} a month.`
+                        : 'No charge now. The new plan applies straight away.'}
+              </span>
+              <Button onClick={handleUpgrade} disabled={!upgradePlanCode || upgradeMutation.isPending} className="gap-2">
+                {upgradeMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                {quote.data && quote.data.amount > 0 ? 'Continue to payment' : 'Change plan'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <Table>
           <TableHeader>
@@ -306,31 +419,79 @@ export function EmailHostingLicensesSection({
               <TableHead>Status</TableHead>
               <TableHead>Storage</TableHead>
               <TableHead>Paid through</TableHead>
+              <TableHead>Auto-renew</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </TableCell>
               </TableRow>
             ) : licenses.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                   No licenses yet — purchase your first one above.
                 </TableCell>
               </TableRow>
             ) : (
-              licenses.map((l) => (
+              licenses.map((l) => {
+                const ended = isLicenseEnded(l);
+                const billingSuspended = isBillingSuspended(l);
+                const renewal = openRenewalPayment(l);
+                return (
                 <TableRow key={l.id}>
                   <TableCell>{l.assigned_to_email ?? <span className="text-muted-foreground">Unassigned</span>}</TableCell>
                   <TableCell>{l.edges?.email_plan?.name ?? '—'}</TableCell>
-                  <TableCell>{statusBadge(l.status)}</TableCell>
+                  <TableCell>
+                    {statusBadge(l.status)}
+                    {l.status === 'SUSPENDED' && l.suspend_reason && (
+                      <span className="ml-1.5 text-xs text-muted-foreground">
+                        {billingSuspended ? 'unpaid renewal' : l.suspend_reason === 'manual' ? 'by an admin' : 'by the platform'}
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>{l.storage_quota_gb} GB</TableCell>
                   <TableCell>{formatDate(l.expires_at)}</TableCell>
+                  <TableCell>
+                    {ended ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      <Switch
+                        checked={autoRenewOn(l)}
+                        label={`Auto-renew ${l.assigned_to_email ?? 'this seat'}`}
+                        disabled={autoRenewMutation.isPending && autoRenewMutation.variables?.licenseId === l.id}
+                        onCheckedChange={(on) => autoRenewMutation.mutate({ licenseId: l.id, autoRenew: on })}
+                      />
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">
+                    {renewal && (
+                      <Button variant="ghost" size="sm" onClick={() => onIntent(renewal)} className="gap-1.5 text-primary">
+                        <CreditCard className="h-3.5 w-3.5" /> {billingSuspended ? 'Pay to reactivate' : 'Pay renewal'}
+                      </Button>
+                    )}
+                    {billingSuspended && !renewal && (
+                      <span className="mr-2 text-xs text-muted-foreground">Pay to reactivate: use the link in your renewal email</span>
+                    )}
+                    {canUnsuspend(l, isPlatformOwner) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => unsuspendMutation.mutate(l.id)}
+                        disabled={unsuspendMutation.isPending}
+                        className="gap-1.5"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" /> Unsuspend
+                      </Button>
+                    )}
+                    {!ended && plans.length > 1 && (
+                      <Button variant="ghost" size="sm" onClick={() => startUpgrade(l)} className="gap-1.5">
+                        <ArrowUpCircle className="h-3.5 w-3.5" /> Upgrade
+                      </Button>
+                    )}
                     {l.status === 'AVAILABLE' && (
                       <Button variant="ghost" size="sm" onClick={() => startAssign(l)} className="gap-1.5">
                         <Plus className="h-3.5 w-3.5" /> Assign
@@ -348,7 +509,8 @@ export function EmailHostingLicensesSection({
                     )}
                   </TableCell>
                 </TableRow>
-              ))
+                );
+              })
             )}
           </TableBody>
         </Table>
