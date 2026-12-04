@@ -37,6 +37,22 @@ function ServiceBlock({ snap, onCheckout }: { snap: CreditSnapshot; onCheckout: 
     }
   }
 
+  // A channel switched off at platform level (SMS until its provider is fully set up) is shown
+  // greyed with nothing to buy, so nobody pays for messages that cannot be sent (owner, 2026-12-04).
+  if (snap.available === false) {
+    return (
+      <div className="rounded-xl border border-dashed border-border p-4 opacity-60" aria-disabled="true">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-base font-semibold">{snap.label}</p>
+          <Badge variant="default">Not available yet</Badge>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {snap.label} is not switched on yet. You can buy {snap.label} credits once it is.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="rounded-xl border border-border p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

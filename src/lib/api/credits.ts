@@ -21,6 +21,8 @@ export interface CreditSnapshot {
   label: string
   exempt: boolean
   covered: boolean
+  /** False while the channel is switched off at platform level (SMS until its provider is set up): nothing can be bought or used. Older servers omit it. */
+  available?: boolean
   reason?: string
   bundle_balance: number
   quota_balance: number

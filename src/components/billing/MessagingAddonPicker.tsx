@@ -99,7 +99,15 @@ export function MessagingAddonPicker({
         </p>
       </div>
 
-      {sms && (
+      {sms && sms.available === false && (
+        // SMS is switched off at platform level until its provider is set up: shown, not sold.
+        <div className="opacity-60" aria-disabled="true">
+          <p className="text-sm font-semibold mb-1">SMS bundle</p>
+          <p className="text-xs text-muted-foreground">Not available yet. SMS bundles can be bought once SMS is switched on.</p>
+        </div>
+      )}
+
+      {sms && sms.available !== false && (
         <div>
           <p className="text-sm font-semibold mb-2">SMS bundle</p>
           <div className="grid grid-cols-2 gap-2">
