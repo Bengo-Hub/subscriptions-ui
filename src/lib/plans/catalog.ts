@@ -1,14 +1,11 @@
 import type { FeatureDefinition } from '@/types/feature-catalog'
 import type { SubscriptionAddOn } from '@/types/subscription'
+// One discount rule shape for the whole UI (types/plan.ts), aligned with the backend.
+import type { DiscountRule } from '@/types/plan'
 
 // Plan shapes and the pure helpers both the tenant plan picker and the platform plan editor use.
 
-export interface DiscountRule {
-  // Aligned with backend plans.applyDiscountRules (type + percentage).
-  type: 'YEARLY' | 'LOYALTY' | 'NEW_CUSTOMER'
-  percentage: number
-  description?: string
-}
+export type { DiscountRule }
 
 export interface PlanFeature {
   id?: string
@@ -25,7 +22,8 @@ export interface Plan {
   description: string
   billingCycle: 'MONTHLY' | 'ANNUAL' | 'ONE_TIME'
   basePrice: number // per MONTH for recurring plans
-  setupFee?: number // one-time setup/installation fee; waived on 6+ month billing periods
+  setupFee?: number // one-time onboarding fee; waived on the plan's waiver length (lib/billing/period.ts)
+  metadata?: Record<string, unknown> | null
   currency: string
   isActive: boolean
   isPublic: boolean
@@ -165,7 +163,7 @@ export const cycleLabel: Record<string, string> = { MONTHLY: 'Monthly', ANNUAL: 
  * A group with a family for the tenant's vertical (POWERSUITE_DUKA_* for retail) shows that family
  * plus plans for any vertical; the tenant's own current plan always stays visible. A tenant whose
  * vertical has no family in the group (gift_registry, property, services or other on PowerSuite,
- * where every plan is DUKA, HOSP or DAWA) sees every family, grouped by family, instead of none.
+ * where every plan is DUKA or HOSP) sees every family, grouped by family, instead of none.
  */
 export function plansForTenant(
   all: Plan[],
@@ -274,6 +272,19 @@ export type CatalogMaps = {
 }
 
 export const EMPTY_CATALOG_MAPS: CatalogMaps = { featureInfo: {}, limitInfo: {}, internal: new Set(), comparisonFeatures: [] }
+
+// Features left out of one plan group's comparison table although they are granted. The POS
+// suite's comparison is read by shop owners, so back-office treasury internals such as escrow
+// stay off it (pricing guide 2026-12-07); the Treasury and ERP tables still list them.
+export const COMPARISON_HIDDEN_BY_GROUP: Record<string, readonly string[]> = {
+  POWERSUITE: ['escrow_management'],
+}
+
+/** The comparison rows of a plan group: the catalog's comparison features less that group's hidden ones. */
+export function comparisonFeaturesFor(maps: CatalogMaps, group: string): string[] {
+  const hidden = COMPARISON_HIDDEN_BY_GROUP[group.toUpperCase()]
+  return hidden ? maps.comparisonFeatures.filter((c) => !hidden.includes(c)) : maps.comparisonFeatures
+}
 
 // Internal gateway-access codes ('Cross-Service Access') are hidden from comparisons, overage
 // limits render in their own section, and Add-ons are left out. Order: service then sort order.

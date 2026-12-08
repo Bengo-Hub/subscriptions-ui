@@ -5,6 +5,7 @@ import { Check, ChevronRight, Star } from 'lucide-react';
 import { Button } from '@/components/ui/base';
 import { cn } from '@/lib/utils';
 import { fmtMoney } from '@/lib/billing/format';
+import { paidMonths, waiverMonths } from '@/lib/billing/period';
 import { planTierLabel, type BillingKind, type LimitInfo, type Plan } from '@/lib/plans/catalog';
 
 export type PlanBadge = 'recommended' | 'current' | 'expired' | 'selected' | null;
@@ -91,12 +92,17 @@ export function PlanCard({ plan, prevPlan, group, kind, badge, cta, limitInfo }:
           <p className="mt-1.5 text-xs text-muted-foreground">One-time licence, yours to keep.</p>
         ) : setupFee > 0 ? (
           <p className="mt-2 inline-flex flex-wrap items-center gap-x-1.5 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-            <span>Setup {fmtMoney(setupFee, plan.currency || 'KES')}</span>
+            <span>Onboarding {fmtMoney(setupFee, plan.currency || 'KES')}</span>
             <span aria-hidden>·</span>
-            <span className="font-semibold text-green-700 dark:text-green-400">free on 6+ months</span>
+            <span className="font-semibold text-green-700 dark:text-green-400">free on {waiverMonths(plan)}+ months</span>
           </p>
         ) : (
-          <p className="mt-2 text-xs text-muted-foreground">No setup fee</p>
+          <p className="mt-2 text-xs text-muted-foreground">No onboarding fee</p>
+        )}
+        {kind !== 'ONE_TIME' && paidMonths(plan, 12) < 12 && (
+          <p className="mt-1.5 text-xs font-medium text-green-700 dark:text-green-400">
+            Pay 12 months upfront, get {12 - paidMonths(plan, 12)} free
+          </p>
         )}
       </div>
 

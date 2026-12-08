@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo } from 'react';
 import { Check, ChevronDown, Minus } from 'lucide-react';
-import { planTierLabel, type CatalogMaps, type Plan } from '@/lib/plans/catalog';
+import { comparisonFeaturesFor, planTierLabel, type CatalogMaps, type Plan } from '@/lib/plans/catalog';
 
 interface Row {
   key: string;
@@ -20,8 +20,9 @@ function limitCell(v: unknown): string | null {
 }
 
 /** Builds the comparison once: usage limits, features by category, then extra-usage rates. */
-function buildSections(plans: Plan[], maps: CatalogMaps): Section[] {
-  const { featureInfo, limitInfo, internal, comparisonFeatures } = maps;
+function buildSections(plans: Plan[], maps: CatalogMaps, group: string): Section[] {
+  const { featureInfo, limitInfo, internal } = maps;
+  const comparisonFeatures = comparisonFeaturesFor(maps, group);
   const keys = Array.from(new Set(plans.flatMap((p) => Object.keys(p.tierLimits ?? {}))));
   const limitKeys = keys.filter((k) => !limitInfo[k]?.isOverage);
   const overageKeys = keys.filter((k) => limitInfo[k]?.isOverage);
@@ -73,7 +74,7 @@ function Cell({ value }: { value: string | boolean | null }) {
 }
 
 export function PlanComparison({ plans, group, maps }: { plans: Plan[]; group: string; maps: CatalogMaps }) {
-  const sections = useMemo(() => buildSections(plans, maps), [plans, maps]);
+  const sections = useMemo(() => buildSections(plans, maps, group), [plans, maps, group]);
   if (plans.length < 2 || sections.length === 0) return null;
   const names = plans.map((p) => planTierLabel(p.planCode, group));
 

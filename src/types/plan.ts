@@ -2,10 +2,14 @@ export type PlanType = 'TIERED' | 'STANDALONE_SERVICE' | 'BUNDLE' | 'CUSTOM'
 export type PlanBillingCycle = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL' | 'ONE_TIME'
 
 // Matches the backend pricing engine (plans.applyDiscountRules), which switches on
-// type ∈ {YEARLY, LOYALTY, NEW_CUSTOMER} and reads a `percentage` field.
+// type ∈ {YEARLY, LOYALTY, NEW_CUSTOMER} and reads a `percentage` field. PREPAY_FREE_MONTHS is
+// the checkout rule ("pay 12 months, get 2 free", billing_cycle.go PaidMonths) and reads
+// min_months and free_months instead; lib/billing/period.ts applies it in the UI.
 export interface DiscountRule {
-  type: 'YEARLY' | 'LOYALTY' | 'NEW_CUSTOMER'
+  type: 'YEARLY' | 'LOYALTY' | 'NEW_CUSTOMER' | 'PREPAY_FREE_MONTHS'
   percentage: number
+  min_months?: number
+  free_months?: number
   description?: string
 }
 

@@ -277,7 +277,7 @@ export function TenantPlansView() {
           {effectiveKind === 'RECURRING' && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground lg:ml-auto">
               <Info className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-              Pay monthly, or for 6 or 12 months at checkout. 6+ months: no setup fee.
+              Pay monthly, or for 6 or 12 months at checkout. 6+ months: no onboarding fee (3+ on Lite). Where shown, 12 months upfront gets 2 months free.
             </p>
           )}
         </div>

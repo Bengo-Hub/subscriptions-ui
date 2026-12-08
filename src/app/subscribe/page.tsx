@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/auth';
 import { TreasuryPaymentModal } from '@bengo-hub/shared-ui-lib';
 import { MessagingAddonPicker, NO_MESSAGING, selectionLines, selectionToAddons, selectionTotal, type MessagingSelection } from '@/components/billing/MessagingAddonPicker';
 import { useCredits } from '@/hooks/useCredits';
+import { billingPeriodsFor, paidMonths, waiverMonths, type BillingPeriod, type DiscountRule } from '@/lib/billing/period';
 import { ArrowLeft, Calendar, Check, CreditCard, Info, Loader2, ShieldCheck, Zap } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
@@ -23,17 +24,13 @@ interface Plan {
   billingCycle: string;
   freeTrialDays: number;
   tierLimits: Record<string, any>;
+  metadata?: Record<string, unknown> | null;
+  discountRules?: DiscountRule[] | null;
 }
 
-// Billing periods offered on every recurring plan. Price = months × monthly base price
-// (no automatic discount); periods of WAIVER_MONTHS+ months waive the one-time setup fee.
-const WAIVER_MONTHS = 6;
-const BILLING_PERIODS = [
-  { cycle: 'MONTHLY', months: 1, label: 'Monthly' },
-  { cycle: 'SEMI_ANNUAL', months: 6, label: '6 Months' },
-  { cycle: 'ANNUAL', months: 12, label: '12 Months' },
-] as const;
-type BillingCycle = (typeof BILLING_PERIODS)[number]['cycle'];
+// Billing periods, the onboarding-fee waiver and the prepay free months come from the plan row
+// (lib/billing/period.ts mirrors subscriptions-api's billing_cycle.go).
+type BillingCycle = BillingPeriod['cycle'];
 
 // What the checkout will charge this tenant for the setup fee (0 once it has paid for a period or
 // the fee is off for it), and whether it already has a subscription to upgrade.
@@ -134,16 +131,20 @@ function SubscribeContent() {
   // month across the tenant-chosen period. Nothing here assumes a plan is recurring.
   const isOneTime = (plan?.billingCycle ?? '').toUpperCase() === 'ONE_TIME';
 
-  // Billing-period derived pricing (recurring only): price = months × monthly base (no discount);
-  // the setup fee is WAIVED when paying for 6+ months up front. For a one-time plan there is no
-  // period (months = 1, no waiver) and the cycle sent to the backend is the plan's own ONE_TIME.
-  const period = BILLING_PERIODS.find((p) => p.cycle === cycle) ?? BILLING_PERIODS[0];
+  // Billing-period derived pricing (recurring only): price = paid months × monthly base, where a
+  // 12-month period may bill 10 (the plan's prepay rule); the onboarding fee is WAIVED when paying
+  // for the plan's waiver length up front (6 months, 3 on PowerSuite Lite). For a one-time plan
+  // there is no period (months = 1, no waiver) and the cycle sent is the plan's own ONE_TIME.
+  const periods = billingPeriodsFor(plan);
+  const minWaiverMonths = waiverMonths(plan);
+  const period = periods.find((p) => p.cycle === cycle) ?? periods[0];
   const periodMonths = isOneTime ? 1 : period.months;
+  const periodPaidMonths = isOneTime ? 1 : paidMonths(plan, period.months);
   const periodLabel = isOneTime ? 'One-time payment' : period.label;
   const effectiveCycle = isOneTime ? 'ONE_TIME' : cycle;
   const setupFee = feeQuote ? feeQuote.setup_fee : plan?.setupFee ?? 0;
-  const setupFeeWaived = !isOneTime && setupFee > 0 && period.months >= WAIVER_MONTHS;
-  const planSubtotal = (plan?.basePrice ?? 0) * periodMonths;
+  const setupFeeWaived = !isOneTime && setupFee > 0 && period.months >= minWaiverMonths;
+  const planSubtotal = (plan?.basePrice ?? 0) * periodPaidMonths;
   // Messaging add-ons are paid in the same payment as a paid plan; a free plan or a trial has
   // nothing to pay against, so they are bought later from the billing page.
   const canAddMessaging = !isFree && !hasTrial && !isOneTime;
@@ -343,10 +344,11 @@ function SubscribeContent() {
                 {!isFree && !isOneTime && (
                   <div className="mb-6">
                     <span className="text-xs text-muted-foreground font-black uppercase tracking-widest">Billing Period</span>
-                    <div className="grid grid-cols-3 gap-2 mt-2">
-                      {BILLING_PERIODS.map((p) => {
+                    <div className={`grid gap-2 mt-2 ${periods.length > 3 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+                      {periods.map((p) => {
                         const selected = p.cycle === cycle;
-                        const waives = setupFee > 0 && p.months >= WAIVER_MONTHS;
+                        const waives = setupFee > 0 && p.months >= minWaiverMonths;
+                        const free = p.months - paidMonths(plan, p.months);
                         return (
                           <button
                             key={p.cycle}
@@ -360,11 +362,14 @@ function SubscribeContent() {
                           >
                             <span className="block text-sm font-black">{p.label}</span>
                             <span className="block text-[11px] text-muted-foreground font-medium mt-0.5">
-                              {plan.currency} {(plan.basePrice * p.months).toLocaleString()}
+                              {plan.currency} {(plan.basePrice * paidMonths(plan, p.months)).toLocaleString()}
                             </span>
+                            {free > 0 && (
+                              <span className="mt-1 block text-[10px] font-bold text-green-600">{free} months free</span>
+                            )}
                             {waives && (
                               <span className="mt-1 inline-block rounded-full bg-green-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-green-600">
-                                Setup fee waived
+                                No onboarding fee
                               </span>
                             )}
                           </button>
@@ -401,12 +406,12 @@ function SubscribeContent() {
                     <Info className={`h-4 w-4 mt-0.5 shrink-0 ${setupFeeWaived ? 'text-green-700 dark:text-green-400' : 'text-primary'}`} />
                     {setupFeeWaived ? (
                       <span>
-                        Your one-time setup fee of <strong>{plan.currency} {setupFee.toLocaleString()}</strong> is{' '}
+                        Your one-time onboarding and training fee of <strong>{plan.currency} {setupFee.toLocaleString()}</strong> is{' '}
                         <strong>waived</strong> because you're paying for {period.months} months up front.
                       </span>
                     ) : (
                       <span>
-                        Pay for <strong>6 months or more</strong> and your one-time setup fee of{' '}
+                        Pay for <strong>{minWaiverMonths} months or more</strong> and your one-time onboarding and training fee of{' '}
                         <strong>{plan.currency} {setupFee.toLocaleString()}</strong> will be <strong>waived</strong>.
                       </span>
                     )}
@@ -422,7 +427,7 @@ function SubscribeContent() {
                       </div>
                       {setupFee > 0 && (
                         <div className="flex justify-between items-center py-2">
-                          <span className="text-muted-foreground font-medium">One-time setup fee</span>
+                          <span className="text-muted-foreground font-medium">One-time onboarding and training fee</span>
                           {setupFeeWaived ? (
                             <span className="font-bold">
                               <span className="line-through text-muted-foreground mr-2">{plan.currency} {setupFee.toLocaleString()}</span>
@@ -455,7 +460,7 @@ function SubscribeContent() {
                       </div>
                       {setupFee > 0 && (
                         <div className="flex justify-between items-center py-2">
-                          <span className="text-muted-foreground font-medium">One-time setup fee</span>
+                          <span className="text-muted-foreground font-medium">One-time onboarding and training fee</span>
                           {setupFeeWaived ? (
                             <span className="font-bold">
                               <span className="line-through text-muted-foreground mr-2">{plan.currency} {setupFee.toLocaleString()}</span>
