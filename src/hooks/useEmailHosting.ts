@@ -17,6 +17,7 @@ import {
   unsuspendEmailLicense,
   upgradeEmailLicense,
   verifyEmailDomain,
+  type EmailBillingCycle,
 } from '@/lib/api/email-hosting'
 import { useTenantFilterStore } from '@/store/tenant-filter'
 
@@ -54,8 +55,8 @@ export function usePurchaseEmailLicenses() {
   const qc = useQueryClient()
   const tenantKey = useTenantKey()
   return useMutation({
-    mutationFn: ({ planCode, quantity, returnUrl }: { planCode: string; quantity: number; returnUrl?: string }) =>
-      purchaseEmailLicenses(planCode, quantity, returnUrl),
+    mutationFn: ({ planCode, quantity, billingCycle, returnUrl }: { planCode: string; quantity: number; billingCycle: EmailBillingCycle; returnUrl?: string }) =>
+      purchaseEmailLicenses(planCode, quantity, billingCycle, returnUrl),
     onError: (e: any) => toast.error(e?.response?.data?.error ?? 'Failed to purchase licenses'),
     onSettled: () => qc.invalidateQueries({ queryKey: ['email-licenses', tenantKey] }),
   })

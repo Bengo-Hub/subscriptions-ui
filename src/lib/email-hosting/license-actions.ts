@@ -1,4 +1,4 @@
-import type { EmailLicense } from '@/lib/api/email-hosting'
+import type { EmailBillingCycle, EmailLicense, EmailPlan } from '@/lib/api/email-hosting'
 
 // Which actions a mailbox licence row offers, following subscriptions-api's licence lifecycle rules
 // (internal/modules/subscriptions/email_license_lifecycle.go).
@@ -12,6 +12,28 @@ export function isLicenseEnded(l: EmailLicense) {
 /** Auto-renew is on unless the seat's metadata says auto_renew=false. */
 export function autoRenewOn(l: EmailLicense) {
   return l.metadata?.auto_renew !== false
+}
+
+/** A seat is billed monthly unless it was bought yearly. */
+export function licenseCycle(l: EmailLicense): EmailBillingCycle {
+  return l.metadata?.billing_cycle === 'yearly' ? 'yearly' : 'monthly'
+}
+
+type PlanPrices = Pick<EmailPlan, 'price_per_user_monthly' | 'price_per_user_yearly'>
+
+/** Price of one seat for one cycle; a plan with no yearly price costs twelve months (as the API bills). */
+export function planPrice(p: PlanPrices, cycle: EmailBillingCycle): number {
+  if (cycle === 'monthly') return p.price_per_user_monthly
+  const yearly = p.price_per_user_yearly ?? 0
+  return yearly > 0 ? yearly : p.price_per_user_monthly * 12
+}
+
+/** Whole percent saved by paying yearly, 0 when there is no yearly price or no saving. */
+export function yearlySavingPercent(p: PlanPrices): number {
+  const year = p.price_per_user_monthly * 12
+  const yearly = p.price_per_user_yearly ?? 0
+  if (year <= 0 || yearly <= 0) return 0
+  return Math.max(0, Math.floor((1 - yearly / year) * 100 + 1e-9))
 }
 
 function sameInstant(a: unknown, b: unknown) {

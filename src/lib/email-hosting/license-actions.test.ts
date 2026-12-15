@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EmailLicense } from '@/lib/api/email-hosting'
-import { autoRenewOn, canUnsuspend, isBillingSuspended, isLicenseEnded, openRenewalPayment } from './license-actions'
+import { autoRenewOn, canUnsuspend, isBillingSuspended, isLicenseEnded, licenseCycle, openRenewalPayment, planPrice, yearlySavingPercent } from './license-actions'
 
 function lic(over: Partial<EmailLicense>): EmailLicense {
   return {
@@ -51,6 +51,24 @@ describe('canUnsuspend', () => {
     expect(canUnsuspend(unpaid, true)).toBe(false)
     expect(isBillingSuspended(unpaid)).toBe(true)
     expect(canUnsuspend(lic({}), true)).toBe(false)
+  })
+})
+
+describe('billing cycle', () => {
+  const lite = { price_per_user_monthly: 90, price_per_user_yearly: 864 }
+  it('reads a seat as monthly unless it was bought yearly', () => {
+    expect(licenseCycle(lic({}))).toBe('monthly')
+    expect(licenseCycle(lic({ metadata: { billing_cycle: 'yearly' } }))).toBe('yearly')
+  })
+  it('prices a cycle the way the API bills it', () => {
+    expect(planPrice(lite, 'monthly')).toBe(90)
+    expect(planPrice(lite, 'yearly')).toBe(864)
+    expect(planPrice({ price_per_user_monthly: 90, price_per_user_yearly: 0 }, 'yearly')).toBe(1080)
+  })
+  it('works out the yearly saving', () => {
+    expect(yearlySavingPercent(lite)).toBe(20)
+    expect(yearlySavingPercent({ price_per_user_monthly: 90, price_per_user_yearly: 0 })).toBe(0)
+    expect(yearlySavingPercent({ price_per_user_monthly: 90 })).toBe(0)
   })
 })
 

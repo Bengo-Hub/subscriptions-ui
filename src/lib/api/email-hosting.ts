@@ -12,7 +12,8 @@ export interface EmailPlan {
   name: string
   description: string
   price_per_user_monthly: number
-  price_per_user_yearly: number
+  /** Missing when the plan is not sold yearly. */
+  price_per_user_yearly?: number | null
   storage_per_user_gb: number
   max_aliases: number
   max_email_size_mb: number
@@ -33,10 +34,10 @@ export interface EmailLicense {
   status: EmailLicenseStatus
   suspend_reason?: string | null
   storage_quota_gb: number
-  /** Paid-through date; the next month is billed a few days before it. */
+  /** Paid-through date; the next month or year is billed a few days before it. */
   expires_at?: string | null
   /**
-   * Lifecycle state from subscriptions-api: auto_renew (false stops renewal billing),
+   * Lifecycle state from subscriptions-api: billing_cycle (yearly; absent means monthly), auto_renew (false stops renewal billing),
    * renewal_billed_for (the expires_at last billed), renewal_collection (saved_card | pay_link),
    * renewal_intent_id, renewal_pay_url and renewal_amount (the open renewal payment).
    */
@@ -61,10 +62,12 @@ export const listEmailPlans = () => apiClient.get<EmailPlan[]>('/api/v1/email/pl
 
 export const listEmailLicenses = () => apiClient.get<EmailLicense[]>('/api/v1/email/licenses')
 
-export const purchaseEmailLicenses = (planCode: string, quantity: number, returnUrl?: string) =>
-  apiClient.post<{ status: string; plan_code: string; quantity: number; intent?: Record<string, any> }>(
+export type EmailBillingCycle = 'monthly' | 'yearly'
+
+export const purchaseEmailLicenses = (planCode: string, quantity: number, billingCycle: EmailBillingCycle, returnUrl?: string) =>
+  apiClient.post<{ status: string; plan_code: string; quantity: number; billing_cycle?: EmailBillingCycle; intent?: Record<string, any> }>(
     '/api/v1/email/licenses/purchase',
-    { plan_code: planCode, quantity, return_url: returnUrl },
+    { plan_code: planCode, quantity, billing_cycle: billingCycle, return_url: returnUrl },
   )
 
 export const assignEmailLicense = (licenseId: string, email: string, notifyEmail?: string) =>
@@ -95,6 +98,10 @@ export interface EmailUpgradeQuote {
   amount: number
   currency: string
   next_period_billed: boolean
+  /** The seat's own cycle, which a plan change keeps. */
+  billing_cycle: EmailBillingCycle
+  /** What the seat costs per cycle on the new plan. */
+  renewal_price: number
 }
 
 export const quoteEmailLicenseUpgrade = (licenseId: string, planCode: string) =>

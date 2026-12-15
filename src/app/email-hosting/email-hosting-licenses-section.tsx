@@ -14,13 +14,16 @@ import {
   useUnsuspendEmailLicense,
   useUpgradeEmailLicense,
 } from '@/hooks/useEmailHosting';
-import type { EmailLicense, EmailLicenseStatus } from '@/lib/api/email-hosting';
+import type { EmailBillingCycle, EmailLicense, EmailLicenseStatus } from '@/lib/api/email-hosting';
 import {
   autoRenewOn,
   canUnsuspend,
   isBillingSuspended,
   isLicenseEnded,
+  licenseCycle,
   openRenewalPayment,
+  planPrice,
+  yearlySavingPercent,
   type PaymentIntent,
 } from '@/lib/email-hosting/license-actions';
 import { useAuthStore } from '@/store/auth';
@@ -73,6 +76,8 @@ function formatDate(iso?: string | null): string {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const CYCLE_NOUN: Record<EmailBillingCycle, string> = { monthly: 'month', yearly: 'year' };
+
 function statusBadge(status: EmailLicenseStatus) {
   const styles: Record<EmailLicenseStatus, string> = {
     AVAILABLE: 'bg-blue-500/10 text-blue-600',
@@ -115,6 +120,11 @@ export function EmailHostingLicensesSection({
   const [showPurchase, setShowPurchase] = useState(false);
   const [purchasePlanCode, setPurchasePlanCode] = useState('');
   const [purchaseQuantity, setPurchaseQuantity] = useState(1);
+  const [purchaseCycle, setPurchaseCycle] = useState<EmailBillingCycle>('monthly');
+  // Yearly is offered only when every plan on sale has a yearly price (the API refuses it otherwise).
+  const yearlyOnSale = plans.some((p) => (p.price_per_user_yearly ?? 0) > 0) && plans.every((p) => (p.price_per_user_yearly ?? 0) > 0 || p.price_per_user_monthly === 0);
+  const yearlySaving = yearlyOnSale ? Math.min(...plans.filter((p) => p.price_per_user_monthly > 0).map(yearlySavingPercent), 100) : 0;
+  const upgradingCycle = upgradingLicense ? licenseCycle(upgradingLicense) : 'monthly';
 
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [assignEmail, setAssignEmail] = useState('');
@@ -133,6 +143,7 @@ export function EmailHostingLicensesSection({
     const result = await purchaseMutation.mutateAsync({
       planCode: purchasePlanCode,
       quantity: purchaseQuantity,
+      billingCycle: purchaseCycle,
       returnUrl: typeof window !== 'undefined' ? `${window.location.origin}/email-hosting` : undefined,
     });
     if (result.status === 'payment_required' && result.intent) {
@@ -140,7 +151,7 @@ export function EmailHostingLicensesSection({
       onIntent({
         intentId: intent.intent_id ?? intent.id ?? '',
         initiateUrl: intent.initiate_url ?? '',
-        amount: (plans.find((p) => p.code === purchasePlanCode)?.price_per_user_monthly ?? 0) * purchaseQuantity,
+        amount: (selectedPlan ? planPrice(selectedPlan, purchaseCycle) : 0) * purchaseQuantity,
       });
     }
     setShowPurchase(false);
@@ -252,6 +263,24 @@ export function EmailHostingLicensesSection({
               You have {stats.available} unassigned license{stats.available === 1 ? '' : 's'}. Buy more to add
               additional users — one seat is enough for a single new hire, or buy in bulk for a team.
             </p>
+            {yearlyOnSale && (
+              <div role="radiogroup" aria-label="Billing" className="inline-flex self-start rounded-lg border border-border p-1 text-sm">
+                {(['monthly', 'yearly'] as const).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={purchaseCycle === c}
+                    onClick={() => setPurchaseCycle(c)}
+                    className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                      purchaseCycle === c ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {c === 'monthly' ? 'Pay monthly' : `Pay yearly${yearlySaving > 0 ? `, save ${yearlySaving}%` : ''}`}
+                  </button>
+                ))}
+              </div>
+            )}
             <div role="radiogroup" aria-label="Plan" className="grid gap-3 md:grid-cols-3">
               {plans.map((p) => {
                 const selected = p.code === purchasePlanCode;
@@ -269,8 +298,8 @@ export function EmailHostingLicensesSection({
                     <div>
                       <p className="font-semibold">{p.name}</p>
                       <p className="text-sm">
-                        <span className="text-lg font-bold">KES {p.price_per_user_monthly.toLocaleString()}</span>
-                        <span className="text-muted-foreground"> per user per month</span>
+                        <span className="text-lg font-bold">KES {planPrice(p, purchaseCycle).toLocaleString()}</span>
+                        <span className="text-muted-foreground"> per user per {CYCLE_NOUN[purchaseCycle]}</span>
                       </p>
                       {p.description && <p className="mt-1 text-xs text-muted-foreground">{p.description}</p>}
                     </div>
@@ -297,7 +326,7 @@ export function EmailHostingLicensesSection({
             <div className="flex items-center gap-3">
               <span className="flex-1 text-sm text-muted-foreground">
                 {selectedPlan
-                  ? `${selectedPlan.name}: KES ${(selectedPlan.price_per_user_monthly * purchaseQuantity).toLocaleString()} for the first month, renewed monthly.`
+                  ? `${selectedPlan.name}: KES ${(planPrice(selectedPlan, purchaseCycle) * purchaseQuantity).toLocaleString()} for the first ${CYCLE_NOUN[purchaseCycle]}, renewed ${purchaseCycle}.`
                   : 'Choose a plan above.'}
               </span>
               <Input
@@ -358,7 +387,8 @@ export function EmailHostingLicensesSection({
           <CardContent className="flex flex-col gap-3 p-6">
             <p className="text-sm text-muted-foreground">
               Currently on {upgradingLicense.edges?.email_plan?.name ?? 'an unknown plan'}, paid through{' '}
-              {formatDate(upgradingLicense.expires_at)}. A dearer plan is charged for the rest of this month first and
+              {formatDate(upgradingLicense.expires_at)} and billed {upgradingCycle}. A dearer plan is charged for the rest of this{' '}
+              {CYCLE_NOUN[upgradingCycle]} first and
               applies once paid. A cheaper plan applies at once, with no refund.
             </p>
             <div role="radiogroup" aria-label="New plan" className="grid gap-3 md:grid-cols-3">
@@ -379,8 +409,8 @@ export function EmailHostingLicensesSection({
                     >
                       <p className="font-semibold">{p.name}</p>
                       <p className="text-sm">
-                        <span className="font-bold">KES {p.price_per_user_monthly.toLocaleString()}</span>
-                        <span className="text-muted-foreground"> per user per month</span>
+                        <span className="font-bold">KES {planPrice(p, upgradingCycle).toLocaleString()}</span>
+                        <span className="text-muted-foreground"> per user per {CYCLE_NOUN[upgradingCycle]}</span>
                       </p>
                       <p className="text-xs text-muted-foreground">{p.storage_per_user_gb} GB storage per user</p>
                     </button>
@@ -396,9 +426,9 @@ export function EmailHostingLicensesSection({
                     : quote.isError || !quote.data
                       ? 'Could not work out the charge. You will see it before you pay.'
                       : quote.data.amount > 0
-                        ? `You pay KES ${quote.data.amount.toLocaleString()} now for the rest of this month${
-                            quote.data.next_period_billed ? ', plus the difference on next month, which is already billed' : ''
-                          }. Then KES ${(plans.find((p) => p.code === upgradePlanCode)?.price_per_user_monthly ?? 0).toLocaleString()} a month.`
+                        ? `You pay KES ${quote.data.amount.toLocaleString()} now for the rest of this ${CYCLE_NOUN[upgradingCycle]}${
+                            quote.data.next_period_billed ? `, plus the difference on next ${CYCLE_NOUN[upgradingCycle]}, which is already billed` : ''
+                          }. Then KES ${quote.data.renewal_price.toLocaleString()} a ${CYCLE_NOUN[upgradingCycle]}.`
                         : 'No charge now. The new plan applies straight away.'}
               </span>
               <Button onClick={handleUpgrade} disabled={!upgradePlanCode || upgradeMutation.isPending} className="gap-2">
@@ -444,7 +474,10 @@ export function EmailHostingLicensesSection({
                 return (
                 <TableRow key={l.id}>
                   <TableCell>{l.assigned_to_email ?? <span className="text-muted-foreground">Unassigned</span>}</TableCell>
-                  <TableCell>{l.edges?.email_plan?.name ?? '—'}</TableCell>
+                  <TableCell>
+                    {l.edges?.email_plan?.name ?? '—'}
+                    {licenseCycle(l) === 'yearly' && <span className="ml-1.5 text-xs text-muted-foreground">yearly</span>}
+                  </TableCell>
                   <TableCell>
                     {statusBadge(l.status)}
                     {l.status === 'SUSPENDED' && l.suspend_reason && (
