@@ -71,6 +71,25 @@ export const purchaseCredits = (service: CreditServiceCode, body: { kind: 'bundl
 export const setCreditAutoRenew = (service: CreditServiceCode, autoRenew: boolean) =>
   apiClient.post<{ auto_renew: boolean }>(`/api/v1/credits/${service}/auto-renew`, { auto_renew: autoRenew })
 
+/** A paid credit purchase whose grant is being retried or gave up, as the platform admin sees it. */
+export interface StuckCreditPurchase {
+  intent_id: string
+  status: 'retrying' | 'failed'
+  attempts: number
+  next_attempt_at?: string
+  first_seen_at: string
+  support_alerted: boolean
+  last_error: string
+}
+
+/** Platform owner only: a tenant's paid purchases still waiting for their credits, oldest first. */
+export const listStuckCreditPurchases = (tenantId: string) =>
+  apiClient.get<{ purchases: StuckCreditPurchase[] }>(`/api/v1/admin/tenants/${tenantId}/credits/purchases`)
+
+/** Platform owner only: grant a stuck purchase. Treasury is asked first, so only a paid one grants, once. */
+export const grantStuckCreditPurchase = (tenantId: string, intentId: string) =>
+  apiClient.post<{ status: 'granted'; intent_id: string }>(`/api/v1/admin/tenants/${tenantId}/credits/purchases/${intentId}/grant`, {})
+
 /** Platform owner only: add units to a tenant without a payment. */
 export const adminGrantCredits = (tenantId: string, service: CreditServiceCode, body: { units: number; reason: string; key?: string }) =>
   apiClient.post<{ balance: number; applied: boolean }>(`/api/v1/admin/tenants/${tenantId}/credits/${service}/grant`, body)

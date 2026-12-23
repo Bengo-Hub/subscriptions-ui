@@ -22,7 +22,7 @@ import { useGiftCredits } from '@/hooks/useBilling';
 import { useAdminTenants, useExtendTrial } from '@/hooks/useAdminTenants';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api/client';
-import { useAdminGrantCredits } from '@/hooks/useCredits';
+import { useAdminGrantCredits, useGrantStuckCreditPurchase, useStuckCreditPurchases } from '@/hooks/useCredits';
 import type { CreditServiceCode } from '@/lib/api/credits';
 import { AlertCircle, ArrowLeft, ExternalLink, Loader2, Plus, X } from 'lucide-react';
 import { SupportAgreementsPanel } from '@/components/support/SupportAgreementsPanel';
@@ -92,6 +92,8 @@ export default function TenantDetailPage() {
   const tenant = tenantsData?.data.find((t) => t.id === tenantId);
 
   const grantUnitsMutation = useAdminGrantCredits();
+  const { data: stuckPurchases } = useStuckCreditPurchases(tenantId, isPlatformOwner);
+  const grantPurchaseMutation = useGrantStuckCreditPurchase();
   const overrideMutation = useOverrideMetric();
   const createAddonMutation = useCreateAdminAddon();
   const setAddonStatusMutation = useSetAdminAddonStatus();
@@ -305,6 +307,63 @@ export default function TenantDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Paid credit purchases whose credits were never added (credits/reconcile.go). Shown only when there are some. */}
+      {!!stuckPurchases?.length && (
+        <Card>
+          <CardHeader>
+            <h2 className="font-semibold">Paid purchases not granted</h2>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              The tenant paid, but the credits could not be added. Fix the cause in the last error, then grant here.
+              Treasury is asked first, so only a paid purchase grants, and it grants once. Don&apos;t add these units by hand
+              under Messaging units: a later confirm would add them again.
+            </p>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Payment</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Attempts</TableHead>
+                  <TableHead>First seen</TableHead>
+                  <TableHead>Last error</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Grant</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {stuckPurchases.map((p) => {
+                  const granting = grantPurchaseMutation.isPending && grantPurchaseMutation.variables?.intentId === p.intent_id;
+                  return (
+                    <TableRow key={p.intent_id}>
+                      <TableCell className="font-mono text-xs">{p.intent_id}</TableCell>
+                      <TableCell>
+                        <Badge variant={p.status === 'failed' ? 'error' : 'warning'}>
+                          {p.status === 'failed' ? 'Gave up' : 'Retrying'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{p.attempts}</TableCell>
+                      <TableCell className="text-xs">{new Date(p.first_seen_at).toLocaleString()}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-xs break-words">{p.last_error || 'None recorded'}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          disabled={grantPurchaseMutation.isPending}
+                          onClick={() => grantPurchaseMutation.mutate({ tenantId, intentId: p.intent_id })}
+                        >
+                          {granting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Grant'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Messaging units: SMS and WhatsApp bundle units added without a payment */}
       <Card>
