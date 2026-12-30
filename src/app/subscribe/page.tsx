@@ -4,6 +4,12 @@ import { Badge, Button, Card, CardContent, CardHeader } from '@/components/ui/ba
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/auth';
 import { TreasuryPaymentModal } from '@bengo-hub/shared-ui-lib';
+import { PdfPreview, useDocumentPreview } from '@bengo-hub/shared-ui-lib/documents';
+import { toast } from 'sonner';
+import { AgreementDocumentView } from '@/components/agreements/AgreementDocumentView';
+import { AgreementSignFields } from '@/components/agreements/AgreementSignFields';
+import { useAgreementSigning } from '@/hooks/useAgreements';
+import { getAgreementPdf } from '@/lib/api/agreements';
 import { MessagingAddonPicker, NO_MESSAGING, selectionLines, selectionToAddons, selectionTotal, type MessagingSelection } from '@/components/billing/MessagingAddonPicker';
 import { useCredits } from '@/hooks/useCredits';
 import { billingPeriodsFor, paidMonths, waiverMonths, type BillingPeriod, type DiscountRule } from '@/lib/billing/period';
@@ -70,12 +76,6 @@ function SubscribeContent() {
   const [initiating, setInitiating] = useState(false);
   const [paidIntentId, setPaidIntentId] = useState<string | null>(null);
 
-  // Subscription Terms & Conditions — must be accepted before subscribing.
-  const [termsVersion, setTermsVersion] = useState('');
-  const [termsContent, setTermsContent] = useState('');
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [showTerms, setShowTerms] = useState(false);
-
   useEffect(() => {
     if (status === 'idle') {
       const currentPath = window.location.pathname + window.location.search;
@@ -105,19 +105,8 @@ function SubscribeContent() {
       }
     }
 
-    async function fetchTerms() {
-      try {
-        const t = await apiClient.get<{ version: string; content: string }>('/api/v1/terms');
-        setTermsVersion(t.version);
-        setTermsContent(t.content);
-      } catch {
-        // Non-fatal: if terms can't load, the version stays empty and the gate stays closed.
-      }
-    }
-
     if (status === 'authenticated') {
       fetchPlan();
-      fetchTerms();
     }
   }, [planCode, status, router, redirectToSSO]);
 
@@ -152,21 +141,27 @@ function SubscribeContent() {
   const messagingTotal = canAddMessaging ? selectionTotal(creditServices, messaging, periodMonths) : 0;
   const totalDueNow = planSubtotal + (setupFee > 0 && !setupFeeWaived ? setupFee : 0) + messagingTotal;
 
+  // The plan agreement of this plan and period, accepted here before anything is started or paid. It
+  // makes the same record as the agreement page.
+  const checkout = plan ? { planCode: plan.planCode, billingCycle: effectiveCycle } : undefined;
+  const agreement = useAgreementSigning(checkout, status === 'authenticated' && !!plan);
+  const { openPreview, previewProps } = useDocumentPreview({ onError: (m) => toast.error(m) });
+  const termsFields = {
+    terms_version: agreement.view.data?.document.terms_version,
+    terms_accepted: agreement.signed || agreement.authorised,
+  };
+
   // Start a free trial or free plan directly via POST /subscription
   const handleStartTrial = async () => {
     if (!plan) return;
-    if (!termsAccepted || !termsVersion) {
-      setError('Please accept the Terms & Conditions to continue.');
-      return;
-    }
     setInitiating(true);
     setError(null);
     try {
+      if (!(await agreement.sign())) return;
       await apiClient.post('/api/v1/subscription', {
         plan_code: plan.planCode,
         billing_cycle: effectiveCycle,
-        terms_version: termsVersion,
-        terms_accepted: true,
+        ...termsFields,
       });
       router.push('/usage?subscribed=true');
     } catch (err: any) {
@@ -183,20 +178,16 @@ function SubscribeContent() {
 
   const handleCheckout = async () => {
     if (!plan) return;
-    if (!termsAccepted || !termsVersion) {
-      setError('Please accept the Terms & Conditions to continue.');
-      return;
-    }
     setInitiating(true);
     setError(null);
 
     try {
+      if (!(await agreement.sign())) return;
       const result = await apiClient.post<InitiateResult>('/api/v1/subscription/initiate', {
         plan_code: plan.planCode,
         billing_cycle: effectiveCycle,
         return_url: `${window.location.origin}/usage?checkout=success`,
-        terms_version: termsVersion,
-        terms_accepted: true,
+        ...termsFields,
         addons: canAddMessaging ? selectionToAddons(messaging) : [],
       });
 
@@ -273,6 +264,8 @@ function SubscribeContent() {
           }}
         />
       )}
+
+      <PdfPreview {...previewProps} />
 
       <div className="max-w-5xl mx-auto p-6 py-12">
         <div className="grid lg:grid-cols-5 gap-12 items-start">
@@ -499,38 +492,43 @@ function SubscribeContent() {
                   </div>
                 )}
 
-                {/* Terms & Conditions acceptance — required before subscribing */}
-                <div className="mb-4 rounded-2xl border border-border bg-muted/30 p-4">
-                  <label className="flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="mt-1 h-4 w-4 accent-primary"
-                      checked={termsAccepted}
-                      onChange={(e) => setTermsAccepted(e.target.checked)}
-                    />
-                    <span className="text-sm text-muted-foreground">
-                      I have read and accept the{' '}
-                      <button
-                        type="button"
-                        className="text-primary font-semibold underline underline-offset-2"
-                        onClick={() => setShowTerms((v) => !v)}
+                {/* The plan agreement: read it here, then accept it with name and job title. */}
+                {agreement.error ? (
+                  <div className="mb-4 rounded-2xl border border-border p-4 text-sm text-muted-foreground">{agreement.error}</div>
+                ) : agreement.view.data ? (
+                  <div className="mb-4 space-y-4 rounded-2xl border border-border bg-background p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h4 className="text-sm font-bold">Plan agreement</h4>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          openPreview(() => getAgreementPdf(checkout).then((r) => r.blob), {
+                            title: 'Plan agreement',
+                            fileName: 'plan-agreement.pdf',
+                          })
+                        }
                       >
-                        Terms &amp; Conditions
-                      </button>
-                      {termsVersion ? ` (v${termsVersion})` : ''}.
-                    </span>
-                  </label>
-                  {showTerms && (
-                    <pre className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-background p-3 text-xs leading-relaxed text-muted-foreground">
-                      {termsContent || 'Loading terms…'}
-                    </pre>
-                  )}
-                </div>
+                        Open as PDF
+                      </Button>
+                    </div>
+                    <div tabIndex={0} role="region" aria-label="Text of the plan agreement" className="max-h-72 overflow-y-auto rounded-xl border border-border p-4">
+                      <AgreementDocumentView doc={agreement.view.data.document} />
+                    </div>
+                    {agreement.signed ? (
+                      <p className="text-sm font-medium text-foreground">You already accepted this agreement.</p>
+                    ) : (
+                      <AgreementSignFields signing={agreement} />
+                    )}
+                  </div>
+                ) : (
+                  agreement.view.isLoading && <div className="mb-4 h-40 animate-pulse rounded-2xl bg-muted" aria-label="Loading the plan agreement" />
+                )}
 
                 <Button
                   className="w-full h-16 rounded-2xl font-black text-xl shadow-lg shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
                   onClick={hasTrial || isFree ? handleStartTrial : handleCheckout}
-                  disabled={initiating || !termsAccepted || !termsVersion}
+                  disabled={initiating || !agreement.ready}
                 >
                   {initiating ? (
                     <>
@@ -557,7 +555,7 @@ function SubscribeContent() {
                 <p className="text-[10px] text-center text-muted-foreground mt-6 font-bold uppercase tracking-widest leading-relaxed">
                   {hasTrial
                     ? `No payment required today. Cancel any time during your trial.`
-                    : `By confirming, you agree to our Terms of Service.`}
+                    : `By confirming, you accept the plan agreement above.`}
                 </p>
               </CardContent>
             </Card>

@@ -1,5 +1,6 @@
 'use client';
 
+import { AgreementNotice } from '@/components/agreements/AgreementNotice';
 import { Badge, Button, Card, CardContent, CardHeader, Progress } from '@/components/ui/base';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/auth';
@@ -165,6 +166,8 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      <AgreementNotice />
 
       {/* Platform Stats (platform owner only, no tenant selected) */}
       {isPlatformOwner && !selectedTenant && (

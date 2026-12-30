@@ -6,6 +6,7 @@ import { CreditCard } from 'lucide-react';
 import { toast } from 'sonner';
 import { TreasuryPaymentModal } from '@bengo-hub/shared-ui-lib';
 import { PdfPreview, useDocumentPreview } from '@bengo-hub/shared-ui-lib/documents';
+import { AgreementNotice } from '@/components/agreements/AgreementNotice';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
 import { BillingStatusHero } from '@/components/billing/BillingStatusHero';
 import { BillsToPay } from '@/components/billing/BillsToPay';
@@ -124,6 +125,8 @@ export default function BillingPage() {
             ) : undefined
           }
         />
+
+        <AgreementNotice />
 
         {/* The app and plan the owner came from (?service=&plan=), with the next step. */}
         <Suspense fallback={null}>

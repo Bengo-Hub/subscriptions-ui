@@ -6,6 +6,7 @@ import {
   BadgePercent,
   Building2,
   CreditCard,
+  FileSignature,
   Gauge,
   Handshake,
   Headset,
@@ -63,6 +64,7 @@ export function useNavRoutes() {
     route('plans', 'Plans', Layers, '/plans'),
     route('usage', 'Usage', Gauge, '/usage'),
     route('billing', 'Billing', CreditCard, '/billing'),
+    route('agreement', 'Agreement', FileSignature, '/agreement'),
     route('email', 'Email Hosting', Mail, '/email-hosting', 'Email'),
     route('partner', 'Partner Portal', Handshake, '/partner', 'Partner'),
     route('settings', 'Settings', Settings, '/settings'),
@@ -73,6 +75,7 @@ export function useNavRoutes() {
     route('tenants', 'Tenants', Building2, '/platform/tenants'),
     route('subscriptions', 'Subscriptions', Users, '/platform/subscriptions'),
     route('support', 'Support Billing', Headset, '/platform/support'),
+    route('agreements', 'Agreements', FileSignature, '/platform/agreements'),
     route('coupons', 'Coupons', Tag, '/platform/coupons'),
     route('configs', 'Configs', Sliders, '/platform/configs'),
   ];

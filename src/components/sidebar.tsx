@@ -38,7 +38,7 @@ export function Sidebar({ open = false, onOpenChange }: SidebarProps) {
 
     const groups: AppSidebarGroup[] = [
         { key: 'overview', label: 'Overview', collapsible: false, items: [toItem(dashboard)] },
-        { key: 'subscription', label: 'Subscription', hidden: !showTenantRoutes, items: pick(tenantRoutes, ['plans', 'usage', 'billing']) },
+        { key: 'subscription', label: 'Subscription', hidden: !showTenantRoutes, items: pick(tenantRoutes, ['plans', 'usage', 'billing', 'agreement']) },
         { key: 'services', label: 'Services', hidden: !showTenantRoutes, items: pick(tenantRoutes, ['email', 'partner']) },
         { key: 'workspace', label: 'Workspace', hidden: !showTenantRoutes, items: pick(tenantRoutes, ['settings']) },
         {
@@ -51,7 +51,7 @@ export function Sidebar({ open = false, onOpenChange }: SidebarProps) {
             key: 'platform-billing',
             label: 'Platform billing',
             hidden: !isPlatformOwner,
-            items: pick(platformRoutes, ['service-charges', 'support', 'coupons']),
+            items: pick(platformRoutes, ['service-charges', 'support', 'agreements', 'coupons']),
         },
     ];
 
