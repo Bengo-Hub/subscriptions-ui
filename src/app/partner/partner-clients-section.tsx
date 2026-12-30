@@ -40,7 +40,7 @@ export function PartnerClientsSection() {
       <CardHeader>
         <h2 className="text-lg font-bold">My Clients ({clients.length})</h2>
         <p className="text-sm text-muted-foreground">
-          Businesses you're the certified reseller of record for.
+          Businesses you&apos;re the certified reseller of record for.
         </p>
       </CardHeader>
       <CardContent>

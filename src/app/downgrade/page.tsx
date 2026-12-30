@@ -178,7 +178,7 @@ function DowngradeContent() {
               Downgrade to <span className="text-amber-500">{targetPlan.name}</span>
             </h1>
             <p className="text-lg text-muted-foreground">
-              Please review what you'll lose before confirming this change.
+              Please review what you&apos;ll lose before confirming this change.
             </p>
           </div>
 
@@ -208,7 +208,7 @@ function DowngradeContent() {
               {priceSaving > 0 && (
                 <div className="mt-4 p-3 rounded-2xl bg-green-500/10 text-center">
                   <p className="text-sm font-black text-green-600 dark:text-green-400">
-                    You'll save {targetPlan.currency} {priceSaving.toLocaleString()} / month
+                    You&apos;ll save {targetPlan.currency} {priceSaving.toLocaleString()} / month
                   </p>
                 </div>
               )}
@@ -221,8 +221,8 @@ function DowngradeContent() {
                     <AlertTriangle className="h-5 w-5 text-amber-500" />
                   </div>
                   <div>
-                    <h4 className="font-black text-sm">Features you'll lose</h4>
-                    <p className="text-xs text-muted-foreground">These won't be available on {targetPlan.name}</p>
+                    <h4 className="font-black text-sm">Features you&apos;ll lose</h4>
+                    <p className="text-xs text-muted-foreground">These won&apos;t be available on {targetPlan.name}</p>
                   </div>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { Button, Card, CardContent, CardHeader, Input } from '@/components/ui/base';
 import { useSaveUpgradeTrialSettings, useUpgradeTrialSettings } from '@/hooks/useUpgradeTrial';
@@ -15,11 +15,13 @@ export function UpgradeTrialSettingsCard() {
   const [enabled, setEnabled] = useState(false);
   const [days, setDays] = useState('14');
 
-  useEffect(() => {
-    if (!data) return;
+  // The form follows the saved setting each time it is loaded.
+  const [loaded, setLoaded] = useState<typeof data>();
+  if (data && data !== loaded) {
+    setLoaded(data);
     setEnabled(data.enabled);
     setDays(String(data.days));
-  }, [data]);
+  }
 
   const max = data?.max_days ?? 90;
   const n = Number(days);

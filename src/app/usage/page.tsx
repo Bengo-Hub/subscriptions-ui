@@ -8,9 +8,7 @@ import { TokenWalletCard } from '@/components/usage/TokenWalletCard';
 import { UsageMeterCard, usageLevel } from '@/components/usage/UsageMeterCard';
 import { useUsage } from '@/hooks/useUsage';
 import { useSubscription } from '@/hooks/useSubscription';
-import { fmtDate } from '@/lib/billing/format';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { daysUntil, fmtDate } from '@/lib/billing/format';
 
 export default function UsagePage() {
   const { data, isLoading } = useUsage();
@@ -22,7 +20,7 @@ export default function UsagePage() {
   const metrics = data?.metrics ?? [];
   const hot = metrics.filter((m) => ['danger', 'over'].includes(usageLevel(m.used ?? 0, m.limit ?? 0)));
   const periodEnd = data?.billingPeriod?.end;
-  const daysLeft = periodEnd ? Math.max(0, Math.ceil((new Date(periodEnd).getTime() - Date.now()) / DAY_MS)) : undefined;
+  const daysLeft = daysUntil(periodEnd);
 
   return (
     <PageContainer>

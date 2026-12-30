@@ -26,7 +26,10 @@ function CallbackHandler() {
   const router = useRouter();
   const orgSlug = params?.orgSlug as string;
   const processed = useRef(false);
-  const [localError, setLocalError] = useState<{ code: string; description?: string | null } | null>(null);
+  // SSO error redirects (?error=...) carry no code. They are shown here, because going back to the
+  // app root starts the sign-in again and never ends.
+  const oauthError = searchParams.get('error');
+  const [invalidLink, setInvalidLink] = useState(false);
 
   const handleSSOCallback = useAuthStore((s) => s.handleSSOCallback);
   const status = useAuthStore((s) => s.status);
@@ -37,25 +40,17 @@ function CallbackHandler() {
   useEffect(() => {
     if (processed.current) return;
     processed.current = true;
-
-    // SSO error redirects (?error=...) carry no code. Surface them instead of
-    // silently bouncing to the app root — that bounce re-initiated SSO and
-    // produced an endless redirect loop.
-    const oauthError = searchParams.get('error');
-    if (oauthError) {
-      setLocalError({ code: oauthError, description: searchParams.get('error_description') });
-      return;
-    }
+    if (oauthError) return;
 
     const code = searchParams.get('code');
     const state = searchParams.get('state');
     const savedState = consumeState();
 
     if (!code || !state || state !== savedState) {
-      setLocalError({
-        code: 'invalid_callback',
-        description: 'The sign-in link is incomplete or expired. Please sign in again.',
-      });
+      // The saved state is in the browser and can be read only once, so the answer is known here
+      // first. It stays out of the auth store, which AuthProvider resets while this page opens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setInvalidLink(true);
       return;
     }
 
@@ -64,7 +59,7 @@ function CallbackHandler() {
       : `${window.location.origin}/auth/callback`;
 
     handleSSOCallback(code, callbackUrl);
-  }, [orgSlug, searchParams, handleSSOCallback, router]);
+  }, [orgSlug, searchParams, oauthError, handleSSOCallback]);
 
   // Effect 2: watch for status=authenticated && user → redirect
   useEffect(() => {
@@ -82,11 +77,14 @@ function CallbackHandler() {
   }, [status, user, router, orgSlug]);
 
   // Error state — SSO redirect errors, malformed callbacks, or exchange failures
-  if (localError || (status === 'error' && error)) {
+  if (oauthError || invalidLink || (status === 'error' && error)) {
     return (
       <SSOCallbackError
-        error={localError?.code || 'auth_error'}
-        errorDescription={localError?.description || error}
+        error={oauthError || (invalidLink ? 'invalid_callback' : 'auth_error')}
+        errorDescription={
+          (oauthError && searchParams.get('error_description')) ||
+          (invalidLink ? 'The sign-in link is incomplete or expired. Please sign in again.' : error)
+        }
         orgSlug={orgSlug}
         onRetry={() => {
           const dest = orgSlug ? `/${orgSlug}` : '/';

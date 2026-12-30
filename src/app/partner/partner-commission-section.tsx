@@ -23,7 +23,7 @@ export function PartnerCommissionSection() {
       <CardHeader>
         <h2 className="text-lg font-bold">Commission</h2>
         <p className="text-sm text-muted-foreground">
-          Your revenue-share commission on your clients' subscription revenue.
+          Your revenue-share commission on your clients&apos; subscription revenue.
         </p>
       </CardHeader>
       <CardContent>
@@ -33,7 +33,7 @@ export function PartnerCommissionSection() {
           <p className="text-sm text-destructive">Failed to load your commission summary. Please try again.</p>
         ) : !data?.has_commission_record ? (
           <p className="text-sm text-muted-foreground py-4">
-            Your commission record will appear here once your first client's subscription is active.
+            Your commission record will appear here once your first client&apos;s subscription is active.
           </p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">

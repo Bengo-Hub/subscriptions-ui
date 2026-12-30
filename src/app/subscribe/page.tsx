@@ -276,7 +276,7 @@ function SubscribeContent() {
                 <ArrowLeft className="h-4 w-4 mr-2" /> Change Plan
               </Link>
               <h1 className="text-4xl font-black tracking-tight mb-4">Complete your <br /><span className="text-primary underline decoration-primary/20 underline-offset-8">Subscription</span></h1>
-              <p className="text-lg text-muted-foreground">You're one step away from unlocking premium tools for your food business.</p>
+              <p className="text-lg text-muted-foreground">You&apos;re one step away from {plan.name}.</p>
             </div>
 
             <Card className="rounded-[2.5rem] border-border bg-card shadow-sm overflow-hidden">
@@ -400,7 +400,7 @@ function SubscribeContent() {
                     {setupFeeWaived ? (
                       <span>
                         Your one-time onboarding and training fee of <strong>{plan.currency} {setupFee.toLocaleString()}</strong> is{' '}
-                        <strong>waived</strong> because you're paying for {period.months} months up front.
+                        <strong>waived</strong> because you&apos;re paying for {period.months} months up front.
                       </span>
                     ) : (
                       <span>

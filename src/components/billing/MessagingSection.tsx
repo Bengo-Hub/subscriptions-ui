@@ -28,7 +28,7 @@ function ServiceBlock({ snap, onCheckout }: { snap: CreditSnapshot; onCheckout: 
       if (res.initiate_url && res.intent_id) {
         onCheckout({ intentId: res.intent_id, initiateUrl: res.initiate_url, amount, label })
       } else if (res.authorization_url) {
-        window.location.href = res.authorization_url
+        window.location.assign(res.authorization_url)
       }
     } catch (e: any) {
       toast.error(e?.response?.data?.error ?? 'Could not start the payment. Try again.')

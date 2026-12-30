@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { Badge, Button, Card, CardContent, CardHeader, Input } from '@/components/ui/base';
 import { useAllPlans } from '@/hooks/usePlans';
@@ -48,11 +48,13 @@ export function UpgradeTrialTenantPanel({ tenantId, paidPlanCode }: { tenantId: 
   const tenantLevel = data?.policy.tenant;
   const [sw, setSw] = useState<Switch>('inherit');
   const [days, setDays] = useState('');
-  useEffect(() => {
-    if (!data) return;
+  // The form follows the saved setting each time it is loaded.
+  const [loaded, setLoaded] = useState<typeof data>();
+  if (data && data !== loaded) {
+    setLoaded(data);
     setSw(tenantLevel?.enabled == null ? 'inherit' : tenantLevel.enabled ? 'on' : 'off');
     setDays(tenantLevel?.days == null ? '' : String(tenantLevel.days));
-  }, [data, tenantLevel?.enabled, tenantLevel?.days]);
+  }
 
   const paid = plans?.find((p) => p.planCode === paidPlanCode);
   const candidates = useMemo(

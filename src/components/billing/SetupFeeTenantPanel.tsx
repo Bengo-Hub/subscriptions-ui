@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,9 +33,12 @@ export function SetupFeeTenantPanel({ tenantId }: { tenantId: string }) {
   const { data } = useQuery({ queryKey, queryFn: () => apiClient.get<SetupFeePolicy>(path), enabled: !!tenantId });
 
   const [sw, setSw] = useState<Switch>('inherit');
-  useEffect(() => {
-    if (data) setSw(data.tenant == null ? 'inherit' : data.tenant ? 'on' : 'off');
-  }, [data]);
+  // The form follows the saved setting each time it is loaded.
+  const [loaded, setLoaded] = useState<SetupFeePolicy>();
+  if (data && data !== loaded) {
+    setLoaded(data);
+    setSw(data.tenant == null ? 'inherit' : data.tenant ? 'on' : 'off');
+  }
 
   const save = useMutation({
     mutationFn: (enabled: boolean | null) => apiClient.put<SetupFeePolicy>(path, { enabled }),

@@ -9,6 +9,12 @@ export function fmtDate(d?: string | null): string {
     : date.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/** Days from now until d, rounded up and never below 0. Undefined without a valid date. */
+export function daysUntil(d?: string | null): number | undefined {
+  const time = d ? new Date(d).getTime() : NaN
+  return Number.isNaN(time) ? undefined : Math.max(0, Math.ceil((time - Date.now()) / 86_400_000))
+}
+
 /** Full KES figure (never rounded to k/M, so parts and totals always add up). */
 export function fmtMoney(amount?: number | null, currency = 'KES'): string {
   return amount == null ? '—' : formatCurrency(amount, currency)

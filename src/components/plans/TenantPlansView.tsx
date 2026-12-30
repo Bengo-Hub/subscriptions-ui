@@ -114,10 +114,7 @@ export function TenantPlansView() {
   const hasOneTime = allPlans.some((p) => planGroup(p.planCode) === group && isOneTimePlan(p));
   const wantedKind: BillingKind = kind ?? (highlightPlan && isOneTimePlan(highlightPlan) ? 'ONE_TIME' : 'RECURRING');
   const effectiveKind: BillingKind = wantedKind === 'ONE_TIME' && !hasOneTime ? 'RECURRING' : wantedKind;
-  const plans = useMemo(
-    () => plansForTenant(allPlans, group, effectiveKind, useCase, currentCode),
-    [allPlans, group, effectiveKind, useCase, currentCode],
-  );
+  const plans = plansForTenant(allPlans, group, effectiveKind, useCase, currentCode);
   const currentPlan = allPlans.find((p) => p.planCode === currentCode);
   const addOnPlans = useMemo(
     () => addOns.filter((a) => a.status !== 'inactive').map((a) => allPlans.find((p) => p.planCode === a.plan_code)).filter((p): p is Plan => !!p),
@@ -201,7 +198,7 @@ export function TenantPlansView() {
     if (result.payment.kind === 'intent') {
       pay.openIntent({ intentId: result.payment.intentId, initiateUrl: result.payment.initiateUrl, amount: result.payment.amount, label: plan.name, referenceType: 'subscription' });
     } else if (result.payment.kind === 'redirect') {
-      window.location.href = result.payment.url;
+      window.location.assign(result.payment.url);
     } else {
       router.push('/billing');
     }

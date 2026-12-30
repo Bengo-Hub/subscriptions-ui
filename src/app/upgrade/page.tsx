@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import type { ScheduledChangeInfo, UpgradeTrialInfo } from '@/lib/api/upgradeTrial';
+import { daysUntil } from '@/lib/billing/format';
 
 interface Plan {
   id: string;
@@ -178,8 +179,7 @@ function UpgradeContent() {
 
   const renewalDate = currentSub?.current_period_end;
   // Paid time left: the upgrade waits for the renewal. None (no plan, expired, past due): pay now.
-  const hasPaidTime = !!currentSub && !!renewalDate && new Date(renewalDate).getTime() > Date.now() &&
-    ['ACTIVE', 'TRIAL'].includes(currentSub.status);
+  const hasPaidTime = !!currentSub && !!daysUntil(renewalDate) && ['ACTIVE', 'TRIAL'].includes(currentSub.status);
   const eligibility = trialStatus.data?.eligibility;
   const trialHere = currentSub?.upgrade_trial?.plan_code === targetPlan.planCode ? currentSub.upgrade_trial : undefined;
   const scheduledHere = currentSub?.scheduled_change?.plan_code === targetPlan.planCode ? currentSub.scheduled_change : undefined;
