@@ -127,6 +127,14 @@ shadcn/ui components + Tailwind CSS. Key component patterns:
 - **Trial Countdown**: Days remaining with visual urgency at <3 days
 - **Feature List**: Check/cross icons for plan comparison
 
+### 6. Plan agreement
+
+The text comes finished from subscriptions-api. The dashboard only shows it (`components/agreements/AgreementDocumentView.tsx`) and sends back its fingerprint, so what is accepted is what was on the screen. `hooks/useAgreements.ts` holds the signing steps for both `/agreement` and `/subscribe`.
+
+### 7. Branch checks
+
+`.github/workflows/test.yml` runs types, lint, unit tests and the build on every branch except the default one.
+
 ---
 
 ## Auth Flow

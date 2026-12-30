@@ -104,6 +104,16 @@ Visual meters for each tracked metric:
 - Overage indicator when limit exceeded
 - Period selector (current period default)
 
+### Plan Agreement (`/agreement`)
+
+The agreement of the company, top to bottom: plan, what it pays, notes, included features, limits and the general terms.
+
+- Header buttons: "Download PDF" (opens the PDF viewer) and "Go to accept" while it is not accepted.
+- At the end: full name, job title, one tick box with the sentence that is kept, and "Accept the agreement". Only an admin of the company sees the form. Other users read that an admin has to do it.
+- "Accepted agreements" lists earlier ones with the PDF made when they were accepted.
+- While it is not accepted, a yellow notice with "Read and accept" stands on the dashboard (`/`) and on the billing page. It says why: first time, new terms, another plan or another price.
+- `/subscribe` shows the agreement of the chosen plan inside the order summary. It is accepted there before the trial or the payment starts.
+
 ---
 
 ## Platform Admin Views
@@ -142,6 +152,12 @@ Table of active manual overrides:
 - Tenant, feature, override type (ENABLE/DISABLE), reason, effective dates
 - Create new override
 - Remove override
+
+### Plan Agreements (`/platform/agreements`)
+
+- Table of every company that needs an agreement: state, plan, price, who accepted and when. Filter by waiting or accepted, search by name, paged.
+- Open the agreement of a company or its accepted PDF, and send the copies by email again. There is no way to accept for a customer.
+- Two cards: the general terms (publish another text, or go back to the default) and the provider details printed on every agreement.
 
 ---
 

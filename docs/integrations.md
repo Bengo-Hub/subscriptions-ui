@@ -31,6 +31,10 @@ The UI makes no direct database connections. All data flows through REST APIs.
 | `/tenants/{tenant_id}/products` | GET | Products | List active product subscriptions |
 | `/tenants/{tenant_id}/products/{code}/activate` | POST | Products | Enable product |
 | `/tenants/{tenant_id}/products/{code}/deactivate` | POST | Products | Disable product |
+| `/subscription/agreement/state` | GET | Dashboard, Billing | Whether the plan agreement still has to be accepted |
+| `/subscription/agreement`, `/subscription/agreement/pdf` | GET | Agreement, Subscribe | The agreement to read, as data or PDF |
+| `/subscription/agreement/accept` | POST | Agreement, Subscribe | Accept it. 409 means it changed while it was open: load it again |
+| `/subscription/agreements`, `/subscription/agreements/{id}/pdf` | GET | Agreement | Accepted agreements |
 
 #### Public/Catalog
 
@@ -47,6 +51,7 @@ The UI makes no direct database connections. All data flows through REST APIs.
 | `/admin/plans/{id}` | PUT | Plan management | Update plan |
 | `/admin/tenants` | GET | All subscriptions | List all tenant subscriptions |
 | `/admin/tenants/{id}/subscription/override` | POST | Overrides | Manual feature override |
+| `/admin/agreements` and below | GET, PUT, DELETE, POST | Agreements | Companies and their state, general terms, provider details, send copies again |
 
 ### API Client Implementation
 
