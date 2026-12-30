@@ -1,11 +1,13 @@
 'use client'
 
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { listFeatureCatalog } from '@/lib/api/feature-catalog'
 import { adminCreatePlan, adminDeletePlan, adminUpdatePlan, getPlan, listPlans } from '@/lib/api/plans'
 import type { PlanCreateRequest, PlanUpdateRequest } from '@/types/plan'
 import { apiClient } from '@/lib/api/client'
-import type { Plan as CatalogPlan } from '@/lib/plans/catalog'
+import { EMPTY_CATALOG_MAPS, buildCatalogMaps, type Plan as CatalogPlan } from '@/lib/plans/catalog'
 
 export function usePlans(params?: { serviceTag?: string }) {
   return useQuery({
@@ -34,6 +36,21 @@ export function useAllPlans() {
     },
     staleTime: 5 * 60_000,
   })
+}
+
+/** Names, units and categories of every feature and limit code (GET /features/catalog). */
+export function useFeatureCatalog() {
+  return useQuery({
+    queryKey: ['feature-catalog'],
+    queryFn: () => listFeatureCatalog().then((r) => r.features ?? []),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** The feature catalog as lookup maps; empty until it has loaded. */
+export function useCatalogMaps() {
+  const { data } = useFeatureCatalog()
+  return useMemo(() => (data?.length ? buildCatalogMaps(data) : EMPTY_CATALOG_MAPS), [data])
 }
 
 export function usePlan(id: string) {

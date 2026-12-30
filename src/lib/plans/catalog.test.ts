@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { planAction, planCoveredBy, planGroup, planTierLabel, plansForTenant, previousTier, sortGroups, visibleGroups, type Plan } from './catalog';
+import {
+  USECASE_GROUPS,
+  isCustomQuotePlan,
+  planAction,
+  planCoveredBy,
+  planGroup,
+  planLosses,
+  planTierLabel,
+  plansForTenant,
+  previousTier,
+  sortGroups,
+  visibleGroups,
+  type CatalogMaps,
+  type Plan,
+} from './catalog';
 
 function plan(code: string, over: Partial<Plan> = {}): Plan {
   return {
@@ -104,12 +118,72 @@ describe('visibleGroups', () => {
   });
 
   it('keeps every relevant tab without only=1, and falls back when the linked group has no plans', () => {
-    expect(visibleGroups(groups, { allowed: ['POS', 'ORDERING'], linked: 'MARKETFLOW' })).toEqual(['ORDERING', 'POS']);
+    expect(visibleGroups(groups, { allowed: ['POS', 'ORDERING'], linked: 'AFYA' })).toEqual(['ORDERING', 'POS']);
     expect(visibleGroups(groups, { linked: 'AFYA', only: true })).toEqual(['ORDERING', 'POS', 'MARKETFLOW']);
   });
 
-  it('keeps the subscribed group visible outside the use case', () => {
-    expect(visibleGroups(groups, { allowed: ['POS'], subscribed: 'MARKETFLOW' })).toEqual(['POS', 'MARKETFLOW']);
+  it('opens the tab a link points to, although the use case leaves it out', () => {
+    expect(visibleGroups(groups, { allowed: ['POS'], linked: 'MARKETFLOW' })).toEqual(['POS', 'MARKETFLOW']);
+  });
+
+  it('keeps the groups of the plan and the add-ons visible outside the use case', () => {
+    expect(visibleGroups([...groups, 'LIBRARY'], { allowed: ['POS'], subscribed: ['MARKETFLOW', 'LIBRARY'] })).toEqual(['POS', 'LIBRARY', 'MARKETFLOW']);
+  });
+
+  // A hotel on PowerSuite had no ERP tab, so it could not add an ERP plan or move up to one.
+  it('shows ERP, MarketFlow and Treasury to any business with a running plan', () => {
+    const all = ['POWERSUITE', 'POS', 'ERP', 'MARKETFLOW', 'TREASURY', 'ISP'];
+    const allowed = USECASE_GROUPS.hospitality;
+    expect(visibleGroups(all, { allowed, subscribed: ['POWERSUITE'], canAdd: true })).toEqual(['POWERSUITE', 'POS', 'ERP', 'MARKETFLOW', 'TREASURY']);
+    expect(visibleGroups(all, { allowed })).toEqual(['POWERSUITE', 'POS']);
+  });
+});
+
+describe('isCustomQuotePlan', () => {
+  it('is true only for plans sold at an agreed price', () => {
+    expect(isCustomQuotePlan(plan('ERP_ENTERPRISE', { basePrice: 0, metadata: { custom_quote: true } }))).toBe(true);
+    expect(isCustomQuotePlan(plan('MARKETFLOW_STARTER', { basePrice: 0 }))).toBe(false);
+    expect(isCustomQuotePlan(plan('X', { metadata: null }))).toBe(false);
+  });
+});
+
+describe('planLosses', () => {
+  const f = (codes: string[]) => codes.map((featureCode) => ({ featureCode, isIncluded: true, overageUnitPrice: 0 }));
+  const maps: CatalogMaps = {
+    featureInfo: {
+      payroll: { label: 'Payroll', category: 'HR', serviceTag: 'erp' },
+      kds: { label: 'Kitchen display', category: 'POS', serviceTag: 'pos' },
+      crm: { label: 'CRM', category: 'Sales', serviceTag: 'marketflow' },
+      erp_access: { label: 'ERP access', category: 'Cross-Service Access', serviceTag: 'erp' },
+    },
+    limitInfo: {
+      max_users: { label: 'Users', isOverage: false, serviceTag: 'erp' },
+      sms_overage: { label: 'SMS price', isOverage: true, serviceTag: 'erp' },
+    },
+    internal: new Set(['erp_access']),
+    comparisonFeatures: [],
+  };
+  const big = plan('ERP_PROFESSIONAL', { features: f(['payroll', 'kds', 'erp_access', 'not_in_catalog']), tierLimits: { max_users: -1, max_employees: 100, outlets: 3, sms_overage: 5 } });
+  const small = plan('POWERSUITE_HOSP_PRO', { features: f(['kds']), tierLimits: { max_users: 10, outlets: 3, sms_overage: 1 } });
+
+  it('names the features and limits that go, and leaves out internal codes and overage prices', () => {
+    expect(planLosses([big], [small], maps)).toEqual({
+      features: ['Payroll'],
+      limits: [
+        { label: 'Users', from: 'Unlimited', to: '10' },
+        { label: 'max employees', from: '100', to: 'Not included' },
+      ],
+    });
+  });
+
+  it('counts the add-ons on both sides', () => {
+    const crm = plan('MARKETFLOW_LITE', { features: f(['crm']), tierLimits: { max_users: 50 } });
+    expect(planLosses([big, crm], [small, crm], maps).features).toEqual(['Payroll']);
+    expect(planLosses([big, crm], [small, crm], maps).limits[0]).toEqual({ label: 'Users', from: 'Unlimited', to: '50' });
+  });
+
+  it('is empty when nothing goes down', () => {
+    expect(planLosses([small], [big], maps)).toEqual({ features: [], limits: [] });
   });
 });
 

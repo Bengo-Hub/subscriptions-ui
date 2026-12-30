@@ -94,15 +94,20 @@ export function sortGroups(groups: string[]): string[] {
 
 // The product tabs a tenant sees. A link from one app with ?only=1 (MarketFlow's "See plans")
 // shows that app's group alone. Otherwise the groups relevant to the use case show, plus whatever
-// the tenant already subscribes to.
+// the tenant already has (its plan and add-ons), the group a link points to and, for a business
+// with a running plan (canAdd), the apps any business can add to it.
 export function visibleGroups(
   planGroups: string[],
-  opts: { allowed?: string[]; subscribed?: string | null; linked?: string | null; only?: boolean },
+  opts: { allowed?: string[]; subscribed?: string[]; linked?: string | null; only?: boolean; canAdd?: boolean },
 ): string[] {
   const all = [...new Set(planGroups)]
   if (opts.only && opts.linked && all.includes(opts.linked)) return [opts.linked]
-  return sortGroups(all.filter((g) => !opts.allowed || opts.allowed.includes(g) || g === opts.subscribed))
+  const extra = [...(opts.subscribed ?? []), ...(opts.linked ? [opts.linked] : []), ...(opts.canAdd ? ANY_BUSINESS_GROUPS : [])]
+  return sortGroups(all.filter((g) => !opts.allowed || opts.allowed.includes(g) || extra.includes(g)))
 }
+
+/** Apps that fit any kind of business, offered on top of a running plan whatever the use case. */
+export const ANY_BUSINESS_GROUPS = ['ERP', 'MARKETFLOW', 'TREASURY']
 
 // Tenant use case -> relevant plan groups. Unknown / 'other' -> all groups.
 export const USECASE_GROUPS: Record<string, string[]> = {
@@ -141,6 +146,11 @@ export function isOneTimePlan(p: Plan): boolean {
     p.billingCycle === 'ONE_TIME' ||
     (!!p.planCode && (p.planCode.includes('ONE_TIME') || p.planCode.includes('LICENSE') || p.planCode.includes('_COMPLETE') || p.planCode.includes('_CREDITS_')))
   )
+}
+
+/** A plan sold at an agreed price only. Its list price is 0, so it must never read as free. */
+export function isCustomQuotePlan(p: Pick<Plan, 'metadata'>): boolean {
+  return p.metadata?.custom_quote === true
 }
 
 /** Retired per-year plan rows; the period is now picked at checkout on the recurring plan. */
@@ -226,6 +236,36 @@ export function planCoveredBy(p: Plan, have: Plan[]): boolean {
     const best = Math.max(...have.map((h) => limitRank((h.tierLimits ?? {})[key]) ?? Number.NEGATIVE_INFINITY))
     return best >= want
   })
+}
+
+export interface PlanLosses {
+  features: string[]
+  limits: { label: string; from: string; to: string }[]
+}
+
+/**
+ * What a business gives up when its plans change from `before` to `after` (main plan and add-ons on
+ * both sides): features no plan has any more and limits that go down.
+ */
+export function planLosses(before: Plan[], after: Plan[], maps: CatalogMaps): PlanLosses {
+  const included = (plans: Plan[]) => new Set(plans.flatMap((p) => (p.features ?? []).filter((f) => f.isIncluded).map((f) => f.featureCode)))
+  const highest = (plans: Plan[], key: string): number | null => {
+    const values = plans.map((p) => (p.tierLimits ?? {})[key]).filter((v) => v != null).map(limitRank).filter((n): n is number => n !== null)
+    return values.length ? Math.max(...values) : null
+  }
+  const kept = included(after)
+  const features = [...included(before)]
+    .filter((code) => !kept.has(code) && maps.featureInfo[code] && !maps.internal.has(code))
+    .map((code) => maps.featureInfo[code].label)
+  const text = (n: number) => (n === Number.POSITIVE_INFINITY ? 'Unlimited' : n.toLocaleString())
+  const keys = new Set(before.flatMap((p) => Object.keys(p.tierLimits ?? {})))
+  const limits = [...keys].flatMap((key) => {
+    const from = highest(before, key)
+    const to = highest(after, key)
+    if (from === null || (to ?? 0) >= from || maps.limitInfo[key]?.isOverage) return []
+    return [{ label: maps.limitInfo[key]?.label ?? key.replace(/_/g, ' '), from: text(from), to: to === null ? 'Not included' : text(to) }]
+  })
+  return { features: [...new Set(features)], limits }
 }
 
 /**

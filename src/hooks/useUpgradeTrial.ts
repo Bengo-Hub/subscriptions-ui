@@ -17,6 +17,7 @@ import {
   startUpgradeTrial,
 } from '@/lib/api/upgradeTrial'
 import { changePlan } from '@/lib/api/subscriptions'
+import { fmtDate } from '@/lib/billing/format'
 import { useTenantFilterStore } from '@/store/tenant-filter'
 
 const errMsg = (e: any) => e?.response?.data?.error ?? e?.message ?? 'Something went wrong'
@@ -25,7 +26,7 @@ const errMsg = (e: any) => e?.response?.data?.error ?? e?.message ?? 'Something 
 function useRefreshSubscription() {
   const qc = useQueryClient()
   return () => {
-    for (const key of ['subscription', 'billing', 'invoice-preview', 'upgrade-trial']) {
+    for (const key of ['current-subscription', 'subscription', 'billing', 'invoice-preview', 'upgrade-trial']) {
       qc.invalidateQueries({ queryKey: [key] })
     }
   }
@@ -76,14 +77,18 @@ export function useCancelPlanChange() {
   })
 }
 
-// A tenant's own upgrade is scheduled for the next renewal date (subscriptions-api ChangePlan).
-export function useScheduleUpgrade() {
+// A tenant's own plan change (subscriptions-api ChangePlan): a dearer plan starts now and the days
+// to the renewal are billed at the difference, a cheaper one waits for the renewal.
+export function useChangePlan() {
   const refresh = useRefreshSubscription()
   return useMutation({
     mutationFn: (planCode: string) => changePlan(planCode),
-    onSuccess: () => {
+    onSuccess: (sub: any) => {
       refresh()
-      toast.success('Upgrade scheduled for your next renewal')
+      const later = sub?.scheduled_change
+      toast.success(
+        later ? `${later.plan_name} starts on ${fmtDate(later.effective_at)}.` : `You are on ${sub?.plan_name ?? 'your new plan'}. Anything to pay is on your billing page.`,
+      )
     },
     onError: (e) => toast.error(errMsg(e)),
   })

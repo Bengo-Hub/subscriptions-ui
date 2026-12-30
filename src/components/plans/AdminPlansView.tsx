@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Edit, Layers, Loader2, Package, Plus, Save, Trash2, X } from 'lucide-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { DataTable, type DataTableColumn } from '@bengo-hub/shared-ui-lib';
 import { Badge, Button, Input } from '@/components/ui/base';
@@ -10,9 +10,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PageContainer, PageHeader, SectionCard } from '@/components/ui/page-header';
 import { CapsuleTabs } from '@/components/ui/tabs';
 import { CatalogFeaturePicker, serviceTagLabel, type FeatureEntry, type TierLimitEntry } from '@/components/plans/CatalogFeaturePicker';
-import { useAllPlans } from '@/hooks/usePlans';
+import { useAllPlans, useFeatureCatalog } from '@/hooks/usePlans';
 import { apiClient } from '@/lib/api/client';
-import { listFeatureCatalog } from '@/lib/api/feature-catalog';
 import { cn } from '@/lib/utils';
 import { cycleLabel, groupLabel, planGroup, sortGroups, type DiscountRule, type Plan, type PlanFeature } from '@/lib/plans/catalog';
 
@@ -74,11 +73,7 @@ export function AdminPlansView() {
   const [deleting, setDeleting] = useState<Plan | null>(null);
 
   const { data, isLoading } = useAllPlans();
-  const { data: catalogData, isLoading: catalogLoading } = useQuery({
-    queryKey: ['feature-catalog'],
-    queryFn: () => listFeatureCatalog().then((r) => r.features ?? []),
-    staleTime: 5 * 60 * 1000,
-  });
+  const { data: catalogData, isLoading: catalogLoading } = useFeatureCatalog();
   const catalog = catalogData ?? [];
 
   // Tabs come from the groups actually present (never hard-coded).

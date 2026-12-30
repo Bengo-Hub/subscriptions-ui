@@ -26,12 +26,14 @@ import { useAdminGrantCredits, useGrantStuckCreditPurchase, useStuckCreditPurcha
 import type { CreditServiceCode } from '@/lib/api/credits';
 import { AlertCircle, ArrowLeft, ExternalLink, Loader2, Plus, X } from 'lucide-react';
 import { SupportAgreementsPanel } from '@/components/support/SupportAgreementsPanel';
+import { TenantPlansPanel } from '@/components/plans/TenantPlansPanel';
 import { UpgradeTrialTenantPanel } from '@/components/upgrade-trial/UpgradeTrialTenantPanel';
 import { SetupFeeTenantPanel } from '@/components/billing/SetupFeeTenantPanel';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import type { CustomAddonCreateRequest } from '@/types/addon';
+import type { SubscriptionAddOn } from '@/types/subscription';
 
 // Add-on "kind" picker. SMS, WhatsApp and AI credits are not custom add-ons: they are sold as
 // bundles and plans and granted from the Messaging units card below. Email hosting is also its own
@@ -53,6 +55,7 @@ interface TenantSubscriptionDetail {
   is_perpetual?: boolean;
   // While an upgrade trial runs plan_code is the trial plan; base_plan_code is the paid plan.
   upgrade_trial?: { plan_code: string; base_plan_code: string };
+  add_ons?: SubscriptionAddOn[];
 }
 
 export default function TenantDetailPage() {
@@ -220,6 +223,9 @@ export default function TenantDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* What the business pays a month, its add-ons, and taking another plan for it */}
+      {subData && <TenantPlansPanel tenantId={tenantId} addOns={subData.add_ons ?? []} />}
 
       {/* Upgrade trials: tenant override, running trial, scheduled change, grant */}
       {subData && <UpgradeTrialTenantPanel tenantId={tenantId} paidPlanCode={subData.upgrade_trial?.base_plan_code ?? subData.plan_code} />}

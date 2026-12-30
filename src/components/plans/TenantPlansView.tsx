@@ -4,36 +4,36 @@ import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Info, Layers, Package } from 'lucide-react';
-import { toast } from 'sonner';
-import { listFeatureCatalog } from '@/lib/api/feature-catalog';
-import { getTerms } from '@/lib/api/subscriptions';
 import { fetchTenantBySlug } from '@/lib/tenant-api';
 import { cn } from '@/lib/utils';
 import { PageContainer, PageHeader } from '@/components/ui/page-header';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { PlanCard, type PlanBadge, type PlanCta } from '@/components/plans/PlanCard';
+import { PlanCard, type PlanBadge, type PlanCta, type PlanOffer } from '@/components/plans/PlanCard';
 import { PlanComparison } from '@/components/plans/PlanComparison';
-import { useBillPayment } from '@/components/billing/use-bill-payment';
-import { useAllPlans } from '@/hooks/usePlans';
-import { useAddPlanToSubscription, useCurrentSubscription } from '@/hooks/useSubscription';
-import { useAuthStore } from '@/store/auth';
-import { addOnRuleNote, breakdownLines, parseAddPlanResult, subscriptionAddOns, type AddPlanResult } from '@/lib/billing/addons';
-import { fmtMoney } from '@/lib/billing/format';
+import { useTakePlan } from '@/components/plans/use-take-plan';
+import { usePlanQuotes } from '@/hooks/usePlanQuotes';
+import { useAllPlans, useCatalogMaps } from '@/hooks/usePlans';
+import { useCurrentSubscription } from '@/hooks/useSubscription';
+import { addOnRuleNote, subscriptionAddOns } from '@/lib/billing/addons';
+import type { PlanQuote } from '@/lib/api/plan-quotes';
+import { fmtDate, fmtMoney } from '@/lib/billing/format';
+import { includedNote, isOpenQuote, newItemLabels, quoteFor, quoteNote, quoteRows } from '@/lib/billing/plan-quotes';
 import {
-  EMPTY_CATALOG_MAPS,
   USECASE_GROUPS,
-  buildCatalogMaps,
   groupLabel,
+  isCustomQuotePlan,
   isOneTimePlan,
   isRecommended,
   planAction,
   planGroup,
+  planService,
   plansForTenant,
   previousTier,
   visibleGroups,
   type BillingKind,
   type Plan,
 } from '@/lib/plans/catalog';
+
+const SALES_EMAIL = 'sales@codevertexafrica.com';
 
 const STATUS_STYLE: Record<string, string> = {
   ACTIVE: 'bg-green-500/10 text-green-700 dark:text-green-400',
@@ -68,27 +68,21 @@ export function TenantPlansView() {
 
   const { data: currentSub } = useCurrentSubscription();
   const addOns = useMemo(() => subscriptionAddOns(currentSub), [currentSub]);
-  const { data: terms } = useQuery({ queryKey: ['terms'], queryFn: getTerms, staleTime: 10 * 60_000, enabled: !!currentSub });
-  const addPlan = useAddPlanToSubscription();
-  const email = useAuthStore((s) => s.user?.email);
-  const pay = useBillPayment({ customerEmail: email });
-  // The add-on being confirmed, the terms box, and the API's answer when it asks for payment.
-  const [adding, setAdding] = useState<Plan | null>(null);
-  const [termsOk, setTermsOk] = useState(false);
-  const [charge, setCharge] = useState<{ plan: Plan; result: AddPlanResult } | null>(null);
+  // A running subscription gets every plan priced for it: what the plan does, the bill after it and
+  // what is due now. Without one, plans sell at list price through checkout.
+  const running = (currentSub?.status === 'ACTIVE' || currentSub?.status === 'TRIAL') && !currentSub.is_perpetual;
+  const { data: quotes, isLoading: quotesLoading } = usePlanQuotes(running);
+  const take = useTakePlan({ currentSub, quotes });
   const { data: plansData, isLoading } = useAllPlans();
-  const { data: catalog } = useQuery({
-    queryKey: ['feature-catalog'],
-    queryFn: () => listFeatureCatalog().then((r) => r.features ?? []),
-    staleTime: 5 * 60_000,
-  });
-  const maps = useMemo(() => (catalog?.length ? buildCatalogMaps(catalog) : EMPTY_CATALOG_MAPS), [catalog]);
+  const maps = useCatalogMaps();
 
   // Public plans only: is_public=false rows (e.g. annual support plans) are sold by the platform.
   const allPlans = useMemo(() => (plansData ?? []).filter((p) => p.isPublic !== false), [plansData]);
 
-  // Visible groups: those relevant to the use case, plus whatever the tenant already subscribes to.
-  const subscribedGroup = currentSub?.plan_code ? planGroup(currentSub.plan_code) : null;
+  // Visible groups: those relevant to the use case, plus whatever the tenant already has or can add.
+  const subscribed = [currentSub?.plan_code, ...addOns.filter((a) => a.status !== 'inactive').map((a) => a.plan_code)]
+    .filter((c): c is string => !!c)
+    .map(planGroup);
   const allowed = USECASE_GROUPS[useCase];
   // Links arrive with a service tag (?service=pos, from auth-ui and the apps) or a plan-code prefix
   // (?service=powersuite). A tag resolves through the plans that carry it, so pos opens PowerSuite
@@ -104,7 +98,7 @@ export function TenantPlansView() {
       : null;
   const groups = visibleGroups(
     allPlans.map((p) => planGroup(p.planCode)),
-    { allowed, subscribed: subscribedGroup, linked: paramGroup, only: onlyLinked },
+    { allowed, subscribed, linked: paramGroup, only: onlyLinked, canAdd: running },
   );
   const group = pickedGroup && groups.includes(pickedGroup) ? pickedGroup : paramGroup && groups.includes(paramGroup) ? paramGroup : groups[0] ?? 'ORDERING';
 
@@ -127,8 +121,61 @@ export function TenantPlansView() {
     return isRecommended(p.planCode) ? 'recommended' : null;
   };
 
+  const currentName = currentPlan?.name ?? 'your plan';
+
+  /** The button for a plan the API priced for this business. */
+  const quotedCta = (p: Plan, q: PlanQuote): PlanCta => {
+    const go = (path: string) => () => router.push(`${path}?plan=${p.planCode}`);
+    const note = quoteNote(q, { planName: p.name, currentName, currentCode: quotes?.plan_code, currency: quotes?.currency });
+    // A plan of the business's own kind that a bigger plan took in: it can go back to it.
+    const canGoBack = p.basePrice > 0 && planGroup(p.planCode) !== subscribed[0] && !!allowed?.includes(planGroup(p.planCode));
+    switch (q.action) {
+      case 'current':
+        return { label: 'Your current plan', disabled: true, tone: 'current' };
+      case 'added':
+      case 'covered':
+        if (canGoBack) {
+          return {
+            label: 'Go back to this plan',
+            onClick: go('/downgrade'),
+            tone: 'outline',
+            note: `${q.action === 'added' ? 'It is on your plan now.' : note} Going back ends ${currentName} on ${fmtDate(quotes?.renewal_date)}.`,
+          };
+        }
+        return q.action === 'added'
+          ? { label: 'On your plan', disabled: true, tone: 'current', note: 'Added to your plan. Manage it on the billing page.' }
+          : { label: 'Already in your plan', disabled: true, tone: 'current', note };
+      case 'upgrade':
+        // A higher tier of the same product has its own page, with the free trial when there is one.
+        return q.reason === 'same_service'
+          ? { label: 'Upgrade', onClick: go('/upgrade'), tone: 'primary', note }
+          : { label: 'Upgrade to this plan', onClick: () => take.open(p), tone: 'primary', note };
+      case 'downgrade':
+        return { label: 'Downgrade', onClick: go('/downgrade'), tone: 'outline', note };
+      case 'add_on':
+        return { label: q.reason === 'resume' ? 'Keep this plan' : 'Add to my plan', onClick: () => take.open(p), tone: 'primary', note };
+      default:
+        return q.reason === 'invoice_outstanding'
+          ? { label: 'Pay your bill first', onClick: () => router.push('/billing'), tone: 'outline', note }
+          : { label: 'Not available', disabled: true, tone: 'current', note };
+    }
+  };
+
   const ctaFor = (p: Plan, badge: PlanBadge): PlanCta => {
     const go = (path: string) => () => router.push(`${path}?plan=${p.planCode}`);
+    if (isCustomQuotePlan(p) && p.planCode !== currentCode) {
+      return {
+        label: 'Contact sales',
+        onClick: () => window.location.assign(`mailto:${SALES_EMAIL}?subject=${encodeURIComponent(p.name)}`),
+        tone: 'outline',
+        note: 'Tell us about your business and we send you a quote.',
+      };
+    }
+    if (running && !isOneTimePlan(p)) {
+      if (quotesLoading) return { label: 'Checking your price', disabled: true, tone: 'outline' };
+      const q = quoteFor(quotes, p.planCode);
+      if (q) return quotedCta(p, q);
+    }
     const action = planAction(p, {
       currentCode,
       currentPlan,
@@ -148,15 +195,7 @@ export function TenantPlansView() {
       case 'covered':
         return { label: 'Already in your plan', disabled: true, tone: 'current', note: `Your ${currentPlan?.name ?? 'plan'} already includes everything in this plan.` };
       case 'add_on':
-        return {
-          label: 'Add to my plan',
-          onClick: () => {
-            setTermsOk(false);
-            setAdding(p);
-          },
-          tone: 'primary',
-          note: addOnRuleNote(p, currentSub ?? { status: null }),
-        };
+        return { label: 'Add to my plan', onClick: () => take.open(p), tone: 'primary', note: addOnRuleNote(p, currentSub ?? { status: null }) };
       case 'upgrade':
         return { label: 'Upgrade', onClick: go('/upgrade'), tone: 'primary' };
       case 'downgrade':
@@ -166,45 +205,17 @@ export function TenantPlansView() {
     }
   };
 
-  const confirmAdd = () => {
-    const plan = adding;
-    if (!plan || !terms?.version) return;
-    addPlan.mutate(
-      { planCode: plan.planCode, termsVersion: terms.version },
-      {
-        onSuccess: (res) => {
-          setAdding(null);
-          const result = parseAddPlanResult(res);
-          if (result.payment.kind === 'none') {
-            toast.success(result.outcome === 'main_plan' ? `${plan.name} is now your main plan.` : `${plan.name} is on your plan.`);
-            return;
-          }
-          // Something to pay: show the API's own breakdown first, then take the payment.
-          setCharge({ plan, result });
-        },
-        // A 409 ("already covered by your plan") is an answer, not a failure: the hook shows the
-        // API's message and refreshes the page, so the dialog closes.
-        onError: (e: any) => {
-          if (e?.response?.status === 409) setAdding(null);
-        },
-      },
-    );
+  /** What the plan means for this business: its bill, and what is new next to what it has. */
+  const offerFor = (p: Plan): PlanOffer | undefined => {
+    const q = running && !isOneTimePlan(p) ? quoteFor(quotes, p.planCode) : undefined;
+    if (!q || !quotes) return undefined;
+    const otherProduct = !!currentPlan && planService(p) !== planService(currentPlan);
+    return {
+      rows: isOpenQuote(q) ? quoteRows(q, quotes) : [],
+      included: otherProduct && isOpenQuote(q) ? includedNote(q) : undefined,
+      newItems: otherProduct && isOpenQuote(q) ? newItemLabels(q, maps) : undefined,
+    };
   };
-
-  const payCharge = () => {
-    if (!charge) return;
-    const { plan, result } = charge;
-    setCharge(null);
-    if (result.payment.kind === 'intent') {
-      pay.openIntent({ intentId: result.payment.intentId, initiateUrl: result.payment.initiateUrl, amount: result.payment.amount, label: plan.name, referenceType: 'subscription' });
-    } else if (result.payment.kind === 'redirect') {
-      window.location.assign(result.payment.url);
-    } else {
-      router.push('/billing');
-    }
-  };
-  const chargeAmount =
-    charge && (charge.result.payment.kind === 'intent' ? charge.result.payment.amount : charge.result.payment.kind === 'invoice' ? charge.result.payment.amount : charge.result.breakdown?.charged);
 
   return (
     <PageContainer>
@@ -219,6 +230,9 @@ export function TenantPlansView() {
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Current plan</p>
                 <p className="truncate text-sm font-bold text-foreground">{currentSub.plan_name}</p>
+                {!!quotes?.quotes.length && (
+                  <p className="text-xs tabular-nums text-muted-foreground">{fmtMoney(quotes.monthly_now, quotes.currency)} a month before VAT</p>
+                )}
               </div>
               <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', STATUS_STYLE[status ?? ''] ?? 'bg-muted text-muted-foreground')}>
                 {status ?? 'Unknown'}
@@ -310,96 +324,23 @@ export function TenantPlansView() {
                 badge={badge}
                 cta={ctaFor(p, badge)}
                 limitInfo={maps.limitInfo}
+                offer={offerFor(p)}
               />
             );
           })}
         </div>
       )}
 
-      {!isLoading && (catalog?.length ?? 0) > 0 && <PlanComparison plans={plans} group={group} maps={maps} />}
+      {!isLoading && maps.comparisonFeatures.length > 0 && <PlanComparison plans={plans} group={group} maps={maps} />}
 
       {effectiveKind === 'RECURRING' && !isLoading && plans.length > 0 && (
         <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
           Going over a limit? With extra usage switched on you only pay for what you use beyond your plan, at the rates shown above.
-          For larger businesses, <a className="font-semibold text-primary underline-offset-2 hover:underline" href="mailto:sales@codevertexafrica.com">contact us</a>.
+          For larger businesses, <a className="font-semibold text-primary underline-offset-2 hover:underline" href={`mailto:${SALES_EMAIL}`}>contact us</a>.
         </p>
       )}
 
-      <ConfirmDialog
-        open={!!adding}
-        variant="info"
-        title={`Add ${adding?.name ?? 'this plan'} to your plan?`}
-        description={adding ? addOnRuleNote(adding, currentSub ?? { status: null }) : undefined}
-        confirmLabel="Add to my plan"
-        pending={addPlan.isPending}
-        confirmDisabled={!termsOk || !terms?.version}
-        onCancel={() => setAdding(null)}
-        onConfirm={confirmAdd}
-      >
-        <div className="space-y-3 text-sm text-muted-foreground">
-          <p>
-            It renews and ends with {currentSub?.plan_name ?? 'your plan'} and appears on the same bill. If it includes
-            everything your plan has, it becomes your main plan instead. If your plan already has some of its features,
-            you pay only for the new ones. You see the exact amount before you pay anything.
-          </p>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-foreground">
-            <input
-              type="checkbox"
-              checked={termsOk}
-              onChange={(e) => setTermsOk(e.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
-            />
-            <span>I accept the subscription Terms and Conditions{terms?.version ? ` (version ${terms.version})` : ''}.</span>
-          </label>
-        </div>
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={!!charge}
-        variant="info"
-        title={
-          charge?.result.outcome === 'main_plan'
-            ? `${charge.plan.name} becomes your main plan`
-            : `Pay for ${charge?.plan.name ?? 'your add-on'}`
-        }
-        description={
-          charge?.result.outcome === 'main_plan'
-            ? 'It includes everything in your current plan, so it replaces it. You pay the difference for the days to your renewal date.'
-            : charge?.result.breakdown && charge.result.breakdown.covered > 0
-              ? 'Your plan already has some of its features, so you pay only for the new ones.'
-              : 'Charged for the days to your renewal date, then it renews with your plan.'
-        }
-        confirmLabel={
-          charge?.result.payment.kind === 'invoice'
-            ? 'Go to billing to pay'
-            : chargeAmount != null
-              ? `Pay ${fmtMoney(chargeAmount, charge?.result.breakdown?.currency ?? 'KES')}`
-              : 'Continue to payment'
-        }
-        cancelLabel="Pay later"
-        onCancel={() => {
-          setCharge(null);
-          toast.message('Not paid yet. Anything due shows on your billing page.');
-        }}
-        onConfirm={payCharge}
-      >
-        {charge?.result.breakdown ? (
-          <dl className="space-y-1.5 rounded-xl border border-border p-3 text-sm">
-            {breakdownLines(charge.result.breakdown).map((l) => (
-              <div key={l.label} className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">{l.label}</dt>
-                <dd className="font-medium tabular-nums text-foreground">{l.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : chargeAmount != null ? (
-          <p className="text-sm text-foreground">
-            Amount due now: <span className="font-semibold tabular-nums">{fmtMoney(chargeAmount)}</span>
-          </p>
-        ) : null}
-      </ConfirmDialog>
-
-      {pay.modal}
+      {take.dialogs}
     </PageContainer>
   );
 }

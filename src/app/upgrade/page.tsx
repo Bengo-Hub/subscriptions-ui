@@ -2,7 +2,9 @@
 
 import { Badge, Button, Card, CardContent, CardHeader } from '@/components/ui/base';
 import { apiClient } from '@/lib/api/client';
-import { useScheduleUpgrade, useStartUpgradeTrial, useUpgradeTrial } from '@/hooks/useUpgradeTrial';
+import { QuoteBill } from '@/components/plans/QuoteBill';
+import { usePlanQuotes } from '@/hooks/usePlanQuotes';
+import { useChangePlan, useStartUpgradeTrial, useUpgradeTrial } from '@/hooks/useUpgradeTrial';
 import { useAuthStore } from '@/store/auth';
 import { TreasuryPaymentModal } from '@bengo-hub/shared-ui-lib';
 import { legalUrls } from '@bengo-hub/shared-ui-lib/legal';
@@ -12,6 +14,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import type { ScheduledChangeInfo, UpgradeTrialInfo } from '@/lib/api/upgradeTrial';
 import { daysUntil } from '@/lib/billing/format';
+import { quoteFor, quoteNote, quoteRows } from '@/lib/billing/plan-quotes';
 
 interface Plan {
   id: string;
@@ -60,9 +63,10 @@ function limitValue(v: unknown): string {
 }
 
 /**
- * Upgrade to a higher tier. With paid time left the upgrade starts on the next renewal date and
- * that renewal is billed at the new price; a free trial, when offered, gives the new tier now.
- * Only a subscription with no paid time left pays and switches today.
+ * Upgrade to a higher tier. On a running plan the upgrade starts at once and the days to the
+ * renewal are billed at the price difference; the page shows the API's own figures first. A free
+ * trial, when offered, gives the new tier now and the upgrade starts at the renewal. A subscription
+ * with no paid time left pays through checkout.
  */
 function UpgradeContent() {
   const searchParams = useSearchParams();
@@ -86,7 +90,8 @@ function UpgradeContent() {
 
   const trialStatus = useUpgradeTrial(status === 'authenticated' ? planCode : null);
   const startTrial = useStartUpgradeTrial();
-  const scheduleUpgrade = useScheduleUpgrade();
+  const changePlan = useChangePlan();
+  const { data: quotes, isLoading: quotesLoading } = usePlanQuotes(status === 'authenticated');
 
   useEffect(() => {
     if (status === 'idle') {
@@ -178,12 +183,14 @@ function UpgradeContent() {
   }
 
   const renewalDate = currentSub?.current_period_end;
-  // Paid time left: the upgrade waits for the renewal. None (no plan, expired, past due): pay now.
+  // A running plan is changed at once. None (no plan, expired, past due): pay through checkout.
   const hasPaidTime = !!currentSub && !!daysUntil(renewalDate) && ['ACTIVE', 'TRIAL'].includes(currentSub.status);
+  const quote = quoteFor(quotes, targetPlan.planCode);
+  const names = { planName: targetPlan.name, currentName: currentPlan?.name ?? 'your plan', currentCode: quotes?.plan_code, currency: quotes?.currency };
   const eligibility = trialStatus.data?.eligibility;
   const trialHere = currentSub?.upgrade_trial?.plan_code === targetPlan.planCode ? currentSub.upgrade_trial : undefined;
   const scheduledHere = currentSub?.scheduled_change?.plan_code === targetPlan.planCode ? currentSub.scheduled_change : undefined;
-  const busy = initiating || startTrial.isPending || scheduleUpgrade.isPending;
+  const busy = initiating || startTrial.isPending || changePlan.isPending;
 
   const limitRows = Object.entries(targetPlan.tierLimits ?? {})
     .filter(([k, v]) => typeof v === 'number' && currentPlan?.tierLimits?.[k] !== v)
@@ -304,11 +311,18 @@ function UpgradeContent() {
                   </div>
                 ) : hasPaidTime ? (
                   <>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between gap-4"><span className="text-muted-foreground">Due today</span><span className="font-bold">Nothing</span></div>
-                      <div className="flex justify-between gap-4"><span className="text-muted-foreground">Upgrade starts</span><span className="font-bold">{formatDate(renewalDate)}</span></div>
-                      <div className="flex justify-between gap-4"><span className="text-muted-foreground">Then billed</span><span className="font-bold">{targetPlan.currency} {targetPlan.basePrice.toLocaleString()} / mo</span></div>
-                    </div>
+                    {quote && quotes ? (
+                      <div className="space-y-3 text-sm">
+                        <p className="text-muted-foreground">{quoteNote(quote, names)}</p>
+                        {quote.action === 'upgrade' && <QuoteBill rows={quoteRows(quote, quotes)} />}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {quotesLoading
+                          ? 'Checking your price.'
+                          : `${targetPlan.name} starts today. You pay the price difference for the days to ${formatDate(renewalDate)}; the bill is on your billing page.`}
+                      </p>
+                    )}
 
                     {eligibility?.eligible && (
                       <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-3">
@@ -332,11 +346,11 @@ function UpgradeContent() {
                     <Button
                       variant={eligibility?.eligible ? 'outline' : 'primary'}
                       className="w-full h-14 rounded-2xl font-black text-base"
-                      disabled={busy}
-                      onClick={() => scheduleUpgrade.mutate(targetPlan.planCode, { onSuccess: () => router.push('/billing') })}
+                      disabled={busy || quotesLoading || (!!quote && quote.action !== 'upgrade')}
+                      onClick={() => changePlan.mutate(targetPlan.planCode, { onSuccess: () => router.push('/billing') })}
                     >
-                      {scheduleUpgrade.isPending ? <Loader2 className="h-5 w-5 mr-2 animate-spin" /> : <TrendingUp className="h-5 w-5 mr-2" />}
-                      Upgrade from {formatDate(renewalDate)}
+                      {changePlan.isPending ? <Loader2 className="h-5 w-5 mr-2 animate-spin" /> : <TrendingUp className="h-5 w-5 mr-2" />}
+                      Upgrade now
                     </Button>
                   </>
                 ) : (
