@@ -131,7 +131,11 @@ shadcn/ui components + Tailwind CSS. Key component patterns:
 
 The text comes finished from subscriptions-api. The dashboard only shows it (`components/agreements/AgreementDocumentView.tsx`) and sends back its fingerprint, so what is accepted is what was on the screen. `hooks/useAgreements.ts` holds the signing steps for both `/agreement` and `/subscribe`.
 
-### 7. Branch checks
+### 7. Plan quotes
+
+subscriptions-api decides what taking a plan does and what it costs (`GET /subscription/plan-quotes`). The dashboard works nothing out itself. `lib/billing/plan-quotes.ts` turns a quote into words and rows and has unit tests. `components/plans/use-take-plan.tsx` holds the dialog and the payment, `components/plans/TenantPlansPanel.tsx` is the card on the platform page of a company. The query keys sit under `current-subscription` and `admin-tenant-detail`, so whatever refreshes the plan refreshes the prices too. When the quotes cannot be loaded, the plans page falls back to list prices.
+
+### 8. Branch checks
 
 `.github/workflows/test.yml` runs types, lint, unit tests and the build on every branch except the default one.
 

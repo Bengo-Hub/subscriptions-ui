@@ -31,6 +31,9 @@ The UI makes no direct database connections. All data flows through REST APIs.
 | `/tenants/{tenant_id}/products` | GET | Products | List active product subscriptions |
 | `/tenants/{tenant_id}/products/{code}/activate` | POST | Products | Enable product |
 | `/tenants/{tenant_id}/products/{code}/deactivate` | POST | Products | Disable product |
+| `/subscription/plan-quotes` | GET | Plans, Upgrade, Downgrade | Every public plan priced for the company |
+| `/subscription` | POST | Plans | Take a plan on a running subscription. The answer holds the payment to make. 409 has a `reason` and a message to show |
+| `/subscription/plan` | PUT | Upgrade, Downgrade | Change the tier. Dearer now, cheaper at the renewal |
 | `/subscription/agreement/state` | GET | Dashboard, Billing | Whether the plan agreement still has to be accepted |
 | `/subscription/agreement`, `/subscription/agreement/pdf` | GET | Agreement, Subscribe | The agreement to read, as data or PDF |
 | `/subscription/agreement/accept` | POST | Agreement, Subscribe | Accept it. 409 means it changed while it was open: load it again |
@@ -51,6 +54,9 @@ The UI makes no direct database connections. All data flows through REST APIs.
 | `/admin/plans/{id}` | PUT | Plan management | Update plan |
 | `/admin/tenants` | GET | All subscriptions | List all tenant subscriptions |
 | `/admin/tenants/{id}/subscription/override` | POST | Overrides | Manual feature override |
+| `/admin/tenants/{id}/plan-quotes` | GET | Company page | The same quotes for one company |
+| `/admin/tenants/{id}/plans` | POST | Company page | Take a plan for a company, `bill_now` false leaves the days to the renewal free |
+| `/admin/tenants/{id}/add-ons/{product}` | DELETE | Company page | End an add-on at the renewal |
 | `/admin/agreements` and below | GET, PUT, DELETE, POST | Agreements | Companies and their state, general terms, provider details, send copies again |
 
 ### API Client Implementation

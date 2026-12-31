@@ -83,15 +83,22 @@ Toggle: [Monthly] / [Annual — Save ~8%]
 
 Current plan column is highlighted with a distinct border. Upgrade buttons are primary CTA. "Current Plan" label replaces button on active plan.
 
-### Plan Change Flow (`/subscriptions/upgrade`)
+**Which products a company sees**: the tabs of its kind of business, plus the products it has. With a running plan it also sees ERP, MarketFlow and Treasury, because any business can add those. A link with `?service=` always opens that product.
 
-Step-by-step flow with before/after comparison:
+**Cards for a company with a running plan** show its own figures from `GET /subscription/plan-quotes`:
+- The bill after the change, one line per plan, and what there is to pay now.
+- "New for you": what the plan adds, by name. Below it how much of the plan the company already has.
+- A button with a sentence under it: "Upgrade", "Upgrade to this plan", "Add to my plan", "Keep this plan", "Downgrade", "Go back to this plan", "Already in your plan", "On your plan" or "Pay your bill first".
+- A plan sold at an agreed price reads "On request" with the button "Contact sales". It never shows KES 0.
 
-1. **Select Plan** — Card selection (only shows eligible plans)
-2. **Review Changes** — Side-by-side: current plan vs new plan, features gained/lost, price difference
-3. **Confirm** — Summary with "Change Plan" CTA
+Add-ons and moves to a plan of another product open one dialog: what happens, the bill, the terms tick box. When something is due, the payment follows.
 
-On confirmation, show success toast and redirect to dashboard with updated state.
+### Plan Change Flow (`/upgrade`, `/downgrade`)
+
+- `/upgrade`: a higher tier of the same product. Shows the new bill and what there is to pay for the days to the renewal, then "Upgrade now". The free trial is offered there when it is on.
+- `/downgrade`: what the company gives up (features and limits, add-ons counted), the new bill and the date. A paid plan runs to its renewal first, so there is no choice to change at once. On a trial the change is made today. A tick box comes before the button.
+
+Both lead to the billing page, where a change that waits for the renewal can be cancelled.
 
 ### Product Subscriptions (`/subscriptions/products`)
 
@@ -137,6 +144,12 @@ Full view of a tenant's subscription with admin actions:
 - Extend trial
 - Cancel/suspend
 - View subscription history timeline
+
+"Plans and add-ons" (`/platform/tenants/[id]`):
+- What the company pays a month and its add-ons, each with "Remove".
+- A list of every plan it can take, grouped by product. The text and the bill are the ones the company sees.
+- "Bill the days to ... now", on by default. Off, those days are free and the next period is billed as usual.
+- "Set this plan" asks once more before it is done.
 
 ### Plan Management (`/admin/plans`)
 
