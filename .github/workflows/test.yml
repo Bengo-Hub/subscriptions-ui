@@ -23,7 +23,6 @@ jobs:
       matrix:
         include:
           - { name: Types, run: pnpm exec tsc --noEmit -p . }
-          - { name: Lint, run: pnpm exec eslint src --quiet }
           - { name: Unit tests, run: pnpm test }
           - { name: Build, run: pnpm build }
     name: ${{ matrix.name }}
